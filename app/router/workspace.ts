@@ -4,7 +4,10 @@ import { z } from "zod";
 import { base } from "@/app/middlewares/base";
 import { requiredAuthMiddleware } from "../middlewares/auth";
 import { workspaceSchema } from "../schemas/workspace";
+import { BILLING_ROLE_KEY } from "../schemas/member";
 import { getDefaultOrgCode } from "@/lib/default-org";
+import { getPlanLimits } from "@/lib/plans";
+import { countUserWorkspaces } from "@/lib/usage";
 import { init, Organizations, Users } from "@kinde/management-api-js";
 import { standardSecurityMiddleware } from "../middlewares/arcjet/standard";
 import { heavyWriteSecurityMiddleware } from "../middlewares/arcjet/heavy-write";
@@ -150,6 +153,18 @@ export const createWorkspaces = base
     })
   )
   .handler(async ({ context, errors, input }) => {
+    const limits = await getPlanLimits();
+
+    if (limits.maxWorkspaces !== null) {
+      const workspaceCount = await countUserWorkspaces(context.user.id);
+
+      if (workspaceCount >= limits.maxWorkspaces) {
+        throw errors.LIMIT_REACHED({
+          message: `Your plan allows up to ${limits.maxWorkspaces} workspaces. Upgrade to create more.`,
+        });
+      }
+    }
+
     init();
 
     let data;
@@ -184,6 +199,25 @@ export const createWorkspaces = base
       });
     } catch {
       throw errors.FORBIDDEN();
+    }
+
+    // Best-effort: grant billing access so the creator can open the Kinde
+    // self-serve portal. If the role doesn't exist in Kinde yet, workspace
+    // creation must still succeed.
+    try {
+      await Organizations.addOrganizationUsers({
+        orgCode: data.organization.code,
+        requestBody: {
+          users: [
+            {
+              id: context.user.id,
+              roles: [BILLING_ROLE_KEY],
+            },
+          ],
+        },
+      });
+    } catch (error) {
+      console.error("[createWorkspaces] failed to assign billing role", error);
     }
 
     return {

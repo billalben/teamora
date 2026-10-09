@@ -18,6 +18,8 @@ import {
   updateChannelSchema,
 } from "../schemas/channel";
 import { prisma } from "@/lib/prisma";
+import { getPlanLimits } from "@/lib/plans";
+import { countWorkspaceChannels } from "@/lib/usage";
 import { Channel } from "@/lib/generated/prisma/client";
 import { organization_user } from "@kinde/management-api-js";
 import { KindeOrganization, KindeUser } from "@kinde-oss/kinde-auth-nextjs";
@@ -80,6 +82,18 @@ export const createChannel = base
   .input(channelNameSchema)
   .output(z.custom<Channel>())
   .handler(async ({ context, input, errors }) => {
+    const limits = await getPlanLimits();
+
+    if (limits.maxChannels !== null) {
+      const channelCount = await countWorkspaceChannels(context.workspace.orgCode);
+
+      if (channelCount >= limits.maxChannels) {
+        throw errors.LIMIT_REACHED({
+          message: `Your plan allows up to ${limits.maxChannels} channels. Upgrade to add more.`,
+        });
+      }
+    }
+
     try {
       const channel = await prisma.channel.create({
         data: {

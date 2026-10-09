@@ -10,6 +10,7 @@ import { ChannelList } from "./ChannelList";
 import { CreateNewChannel } from "./CreateNewChannel";
 import { WorkspaceHeader } from "./WorkspaceHeader";
 import { WorkspaceMembersList } from "./WorkspaceMembersList";
+import { PlanUsage } from "./PlanUsage";
 
 export function ChannelSidebar() {
   const queryClient = getQueryClient();
@@ -37,6 +38,8 @@ export function ChannelSidebar() {
           <WorkspaceHeader />
         </HydrateClient>
       </div>
+
+      <PlanUsage />
 
       <div className="px-4 py-2">
         {/* Create New Channel */}

@@ -9,6 +9,13 @@ export type InviteMemberSchemaType = z.infer<typeof inviteMemberSchema>;
 const ADMIN_ROLE_KEYS = new Set(["admin", "owner"]);
 
 /**
+ * Kinde role key that grants `org:write:billing`, letting the workspace creator
+ * open the Kinde self-serve billing portal. The role must exist in Kinde with
+ * that exact key.
+ */
+export const BILLING_ROLE_KEY = "billing-admin";
+
+/**
  * Kinde organizations use role keys; the workspace creator is assigned
  * "admin" while Kinde-managed owners use "owner". Both can manage members.
  */

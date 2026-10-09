@@ -23,8 +23,12 @@ import {
 import { deleteUpload } from "./attachment";
 import { inviteMember, leaveWorkspace, listActivity, listMembers, removeMember } from "./member";
 import { generateCompose, generateThreadSummary } from "./ai";
+import { getPlan } from "./plan";
 
 export const router = {
+  plan: {
+    get: getPlan,
+  },
   workspace: {
     list: listWorkspaces,
     create: createWorkspaces,
