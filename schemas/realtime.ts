@@ -1,23 +1,15 @@
 import { z } from "zod";
 import { messageSchema, reactionSchema } from "./message";
-import { publicUserSchema } from "./user";
-
-export const PresenceMessageSchema = z.union([
-  z.object({ type: z.literal("add-user"), payload: publicUserSchema }),
-  z.object({ type: z.literal("remove-user"), payload: z.object({ id: z.string() }) }),
-  z.object({ type: z.literal("presence"), payload: z.object({ users: z.array(publicUserSchema) }) }),
-]);
 
 const messagePayload = z.object({ message: messageSchema });
 const userPayload = z.object({ userId: z.string() });
 const channelPayload = z.object({ channelId: z.string() });
 
-export const RealtimeEventSchema = z.discriminatedUnion("type", [
+/** Everything a client can receive. Clients never send events; the app server does. */
+export const realtimeEventSchema = z.discriminatedUnion("type", [
   // Channel room. Threads share it: a reply is a message with `threadId` set.
   z.object({ type: z.literal("message:created"), payload: messagePayload }),
   z.object({ type: z.literal("message:updated"), payload: messagePayload }),
-  z.object({ type: z.literal("message:deleted"), payload: messagePayload }),
-  z.object({ type: z.literal("message:restored"), payload: messagePayload }),
   z.object({
     type: z.literal("reaction:updated"),
     payload: z.object({
@@ -27,20 +19,39 @@ export const RealtimeEventSchema = z.discriminatedUnion("type", [
     }),
   }),
 
-  // Workspace room: membership, workspace and channel changes.
-  z.object({ type: z.literal("member:joined"), payload: userPayload }),
-  z.object({ type: z.literal("member:updated"), payload: userPayload }),
-  z.object({ type: z.literal("member:left"), payload: userPayload }),
+  // Workspace room. These only say what changed: clients refetch, so everyone
+  // sees what the server allows them to see.
+  z.object({ type: z.literal("presence:updated"), payload: z.object({ userIds: z.array(z.string()) }) }),
+  z.object({ type: z.literal("members:changed"), payload: userPayload }),
   z.object({ type: z.literal("member:removed"), payload: userPayload }),
   z.object({ type: z.literal("workspace:updated") }),
   z.object({ type: z.literal("workspace:deleted") }),
-  z.object({ type: z.literal("channel:created"), payload: channelPayload }),
-  z.object({ type: z.literal("channel:updated"), payload: channelPayload }),
-  z.object({ type: z.literal("channel:deleted"), payload: channelPayload }),
-  z.object({
-    type: z.literal("channel:access:changed"),
-    payload: z.object({ channelId: z.string(), userIds: z.array(z.string()) }),
-  }),
+  z.object({ type: z.literal("channels:changed"), payload: channelPayload }),
 ]);
 
-export type RealtimeEvent = z.infer<typeof RealtimeEventSchema>;
+export type RealtimeEvent = z.infer<typeof realtimeEventSchema>;
+
+/** What the app server asks a room to do. */
+export const roomCommandSchema = z.object({
+  event: realtimeEventSchema.optional(),
+  /** The tab that caused the event, which has already applied it. */
+  excludeClientId: z.string().optional(),
+  /** People who lost access. Their tokens issued up to `issuedAt` stop working too. */
+  disconnect: z.union([z.literal("everyone"), z.array(z.string())]).optional(),
+  issuedAt: z.number(),
+});
+
+export type RoomCommand = z.infer<typeof roomCommandSchema>;
+
+/** Which room a client asks to join. */
+export const joinRoomSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("workspace"), workspaceId: z.string().min(1) }),
+  z.object({ type: z.literal("channel"), channelId: z.string().min(1) }),
+]);
+
+export type JoinRoom = z.infer<typeof joinRoomSchema>;
+
+/** WebSocket close code for people who lost access. They must not reconnect. */
+export const ACCESS_REVOKED_CODE = 4003;
+/** WebSocket close code for connections due a new access check. */
+export const REAUTHENTICATE_CODE = 4001;

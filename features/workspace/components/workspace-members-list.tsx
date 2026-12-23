@@ -3,14 +3,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { UserAvatar } from "@/components/user-avatar";
 import { useCurrentWorkspace } from "@/features/workspace/hooks/use-current-workspace";
-import { useWorkspaceRealtime } from "@/features/workspace/providers/workspace-realtime-provider";
+import { useOnlineUserIds } from "@/features/workspace/providers/workspace-realtime-provider";
 import { orpc } from "@/lib/orpc";
 import { OnlineStatus } from "./member/online-status";
 
 export function WorkspaceMembersList() {
   const { workspaceId } = useCurrentWorkspace();
   const { data: members } = useQuery(orpc.workspace.member.list.queryOptions({ input: { workspaceId } }));
-  const { onlineUserIds } = useWorkspaceRealtime();
+  const onlineUserIds = useOnlineUserIds();
 
   return (
     <ul className="max-h-64 space-y-1 overflow-y-auto py-1">

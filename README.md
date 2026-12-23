@@ -90,7 +90,7 @@ It is designed for small product and engineering teams who want a focused, fast 
 | **Realtime**   | Cloudflare Workers + Durable Objects, PartyKit / `partyserver`, `partysocket`                               |
 | **AI**         | Vercel AI SDK, `@openrouter/ai-sdk-provider`                                                                |
 | **Files**      | UploadThing                                                                                                 |
-| **Security**   | Arcjet (bot detection, shield, rate limiting, sensitive-info detection)                                     |
+| **Security**   | Arcjet (bot detection, shield, rate limiting)                                                               |
 | **UI**         | Tailwind CSS v4, shadcn/ui (New York), Base UI, `motion` animations, `next-themes`, Lucide icons            |
 | **Editor**     | Tiptap (StarterKit, code blocks, text alignment, static renderer), `lowlight`, `streamdown` for AI markdown |
 | **Tooling**    | ESLint, Prettier, Husky, commitlint (conventional commits), lint-staged, Knip, Wrangler                     |
@@ -136,8 +136,10 @@ Teamora is a single Next.js application that also owns a type-safe RPC layer, wi
 ### Realtime model
 
 - Each chat room runs in a Cloudflare **Durable Object** (`realtime/index.ts`), giving a single source of truth per room.
-- Presence is tracked on connection state and broadcast to all clients; user info is validated with Zod.
-- Realtime events are broadcast to every connection **except the sender**, because the sender has already applied the change optimistically.
+- The Worker has no database, so the app decides who may connect. It checks access, then signs a token that is valid for one user, one room and 60 seconds.
+- Clients only listen. After saving a change, the app server publishes the event to the room with a shared secret, and skips the browser tab that made the change because it has already applied it.
+- Losing access closes live connections at once: leaving, being removed, a role change, or a deleted channel or workspace. Every connection is also renewed after 15 minutes, which repeats the access check.
+- Clients refetch when they reconnect, so nothing sent in between is lost.
 - Connections can **hibernate**, keeping long-lived channels efficient.
 
 ### Data & deletion semantics
@@ -227,16 +229,17 @@ Set `NEXT_PUBLIC_PARTYKIT_HOST` to the Worker's address so the client connects t
 
 Copy `.env.example` to `.env.local` and provide the following values.
 
-| Variable                    | Scope  | Description                                                  |
-| --------------------------- | ------ | ------------------------------------------------------------ |
-| `BETTER_AUTH_URL`           | Server | Public URL of the app                                        |
-| `BETTER_AUTH_SECRET`        | Server | Random secret that signs sessions: `openssl rand -base64 32` |
-| `ARCJET_KEY`                | Server | Arcjet API key                                               |
-| `DATABASE_URL`              | Server | PostgreSQL connection string                                 |
-| `UPLOADTHING_TOKEN`         | Server | UploadThing API token                                        |
-| `LLM_KEY`                   | Server | OpenRouter API key                                           |
-| `LLM_MODEL`                 | Server | OpenRouter model ID (defaults to a free-tier model)          |
-| `NEXT_PUBLIC_PARTYKIT_HOST` | Client | Public host of the realtime Cloudflare Worker                |
+| Variable                    | Scope          | Description                                                               |
+| --------------------------- | -------------- | ------------------------------------------------------------------------- |
+| `BETTER_AUTH_URL`           | Server         | Public URL of the app                                                     |
+| `BETTER_AUTH_SECRET`        | Server         | Random secret that signs sessions: `openssl rand -base64 32`              |
+| `ARCJET_KEY`                | Server         | Arcjet API key                                                            |
+| `DATABASE_URL`              | Server         | PostgreSQL connection string                                              |
+| `REALTIME_SECRET`           | Server, Worker | Random secret shared by the app and the Worker: `openssl rand -base64 32` |
+| `UPLOADTHING_TOKEN`         | Server         | UploadThing API token                                                     |
+| `LLM_KEY`                   | Server         | OpenRouter API key                                                        |
+| `LLM_MODEL`                 | Server         | OpenRouter model ID (defaults to a free-tier model)                       |
+| `NEXT_PUBLIC_PARTYKIT_HOST` | Client         | Public host of the realtime Cloudflare Worker                             |
 
 Environment variables are validated at startup with `@t3-oss/env-nextjs` and Zod (`lib/env.ts`), so the app fails fast on misconfiguration.
 
@@ -250,6 +253,7 @@ Environment variables are validated at startup with `@t3-oss/env-nextjs` and Zod
 | `pnpm build`                  | Production build (also runs TypeScript checks)            |
 | `pnpm start`                  | Start the production server                               |
 | `pnpm lint`                   | Run ESLint                                                |
+| `pnpm test`                   | Run the tests (needs `pnpm db:up`)                        |
 | `pnpm format`                 | Format all files with Prettier                            |
 | `pnpm typecheck`              | Generate route types and typecheck                        |
 | `pnpm db:up` / `pnpm db:down` | Start or stop local Postgres (Docker)                     |
@@ -260,7 +264,11 @@ Environment variables are validated at startup with `@t3-oss/env-nextjs` and Zod
 | `pnpm wrangler:deploy`        | Deploy the realtime Worker to Cloudflare                  |
 | `pnpm wrangler:tail`          | Stream live logs from the deployed Worker                 |
 
-> TypeScript is validated during `pnpm build`. For a standalone type check, run `npx tsc --noEmit`.
+> TypeScript is validated during `pnpm build`. For a standalone type check, run `pnpm typecheck`.
+
+### Tests
+
+Vitest runs three projects: `unit`, `server` (procedures and permissions against a separate local `teamora_test` database, created automatically) and `realtime` (the real Worker, started locally). Run one with `pnpm test --project server`.
 
 ---
 
@@ -313,9 +321,15 @@ All procedures are defined with oRPC and served from `/rpc`. Every procedure bel
 
 ### Attachments
 
-| Procedure                 | Method | Path                  | Description                           |
-| ------------------------- | ------ | --------------------- | ------------------------------------- |
-| `attachment.deleteUpload` | POST   | `/attachments/delete` | Delete a staged upload before sending |
+| Procedure                 | Method | Path                         | Description                              |
+| ------------------------- | ------ | ---------------------------- | ---------------------------------------- |
+| `attachment.deleteUpload` | DELETE | `/attachments/:attachmentId` | Delete your own upload before it is sent |
+
+### Realtime
+
+| Procedure        | Method | Path              | Description                 |
+| ---------------- | ------ | ----------------- | --------------------------- |
+| `realtime.token` | POST   | `/realtime/token` | Create a token for one room |
 
 ### AI
 
@@ -334,6 +348,7 @@ The schema lives in `prisma/schema.prisma`. Users and workspaces are ordinary ta
 - **Organization, Member, Invitation** — workspaces, roles and pending invitations. The organization ID is the workspace ID.
 - **Channel, ChannelMember** — channels belong to a workspace and are unique by name within it. Channel access is tied to the workspace membership, so leaving a workspace also removes channel access.
 - **Message** — Tiptap JSON content, with `editedAt` and a soft-delete `deletedAt`. `threadId` points a reply at its parent.
+- **Attachment** — an uploaded image, its owner and the message it was sent with.
 - **MessageReaction** — one row per user, message and emoji.
 - **WorkspaceActivity** — recent joins and departures.
 
@@ -347,14 +362,16 @@ Security is enforced in depth rather than at a single gateway.
 - **Authenticated routes** — `proxy.ts` redirects visitors without a session cookie. That is only a shortcut: layouts and every procedure validate the session itself.
 - **Workspace scoping** — the workspace middleware checks membership and role in the database on every request.
 - **One channel access rule** — every channel, message, thread, reaction and AI procedure goes through `server/services/channel-access.ts`.
-- **Tiered rate limiting** — Arcjet sliding-window rules are applied per operation class: reads (180/min), writes (50/min), heavy writes (8/min), and AI generation (3/min). Sensitive-info detection runs on write and AI paths.
+- **Tiered rate limiting** — Arcjet sliding-window rules are applied per operation class: reads (180/min), writes (50/min), heavy writes (8/min), and AI generation (6/min).
+- **Authenticated realtime** — sockets need a signed, single-room token, and only the app server can publish. See [Realtime model](#realtime-model).
+- **Upload ownership** — every upload is recorded with its owner. Only the owner can attach it, once, or delete it.
 - **Input validation** — every procedure validates input with Zod schemas in `schemas/`.
 - **Safe deletion** — soft deletes are redacted before leaving the server, so deleted content is never recoverable by other members.
 
 ### Known limits
 
 - The app sends no email, so addresses are not verified and there is no self-service password reset. Invitations are links you share yourself.
-- The realtime Worker does not authenticate connections yet.
+- Realtime delivery is best effort. If the Worker is down, changes are still saved and appear on the next load or reconnect.
 
 ---
 
@@ -375,6 +392,6 @@ Security is enforced in depth rather than at a single gateway.
 Teamora deploys as two pieces:
 
 1. **Next.js application** — build with `pnpm build` and deploy to any Node-compatible host (for example Vercel). Provide all server and client environment variables from the [Environment variables](#environment-variables) section.
-2. **Realtime Worker** — deploy the Cloudflare Worker with `pnpm wrangler:deploy`, then set `NEXT_PUBLIC_PARTYKIT_HOST` in the Next.js app to the deployed Worker host.
+2. **Realtime Worker** — set its secret with `pnpm exec wrangler secret put REALTIME_SECRET` (the same value as the app), deploy it with `pnpm wrangler:deploy`, then set `NEXT_PUBLIC_PARTYKIT_HOST` in the Next.js app to the deployed Worker host.
 
 Run `npx prisma migrate deploy` against the production database before starting the application.

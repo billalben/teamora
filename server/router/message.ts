@@ -1,9 +1,10 @@
 import { z } from "zod";
-import type { Prisma } from "@/lib/generated/prisma/client";
-import { getUploadThingFileKey } from "@/lib/image";
+import { Prisma } from "@/lib/generated/prisma/client";
+import { channelRoom } from "@/lib/realtime/rooms";
 import {
   createMessageSchema,
   isMessageEmpty,
+  type Message,
   messageIdSchema,
   messageSchema,
   reactionSchema,
@@ -19,9 +20,10 @@ import {
   writeSecurityMiddleware,
 } from "@/server/middlewares/security";
 import { prisma } from "@/server/prisma";
+import { deleteFiles } from "@/server/services/attachments";
 import { getAccessibleMessage, getChannelAccess } from "@/server/services/channel-access";
 import { messageSelect, toMessage } from "@/server/services/messages";
-import { utapi } from "@/server/uploadthing";
+import { notifyRoom } from "@/server/services/realtime";
 
 const NO_CHANNEL_ACCESS = "This channel doesn't exist or you don't have access to it.";
 
@@ -30,17 +32,13 @@ const writeBase = base.use(requiredAuthMiddleware).use(standardSecurityMiddlewar
 
 const toJson = (content: RichText) => content as Prisma.InputJsonObject;
 
-/** Best effort: the message change has already succeeded. */
-async function deleteUploadedImage(imageUrl: string) {
-  const fileKey = getUploadThingFileKey(imageUrl);
+/** Deletes, edits and restores all reach clients as the message's new state. */
+function notifyMessage(type: "message:created" | "message:updated", message: Message) {
+  return notifyRoom(channelRoom(message.channelId), { event: { type, payload: { message } } });
+}
 
-  if (!fileKey) return;
-
-  try {
-    await utapi.deleteFiles(fileKey);
-  } catch (error) {
-    console.error("[message] failed to delete image", error);
-  }
+function isMissingAttachment(error: unknown) {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025";
 }
 
 export const createMessage = writeBase
@@ -64,18 +62,32 @@ export const createMessage = writeBase
       }
     }
 
-    const message = await prisma.message.create({
-      data: {
-        content: toJson(input.content),
-        imageUrl: input.imageUrl,
-        channelId: input.channelId,
-        threadId: input.threadId,
-        authorId: context.user.id,
-      },
-      select: messageSelect,
-    });
+    try {
+      const row = await prisma.message.create({
+        data: {
+          content: toJson(input.content),
+          channel: { connect: { id: input.channelId } },
+          thread: input.threadId ? { connect: { id: input.threadId } } : undefined,
+          author: { connect: { id: context.user.id } },
+          // Matches only the sender's own upload, and only while it is unused.
+          attachment: input.attachmentId
+            ? { connect: { id: input.attachmentId, uploaderId: context.user.id, AND: { messageId: null } } }
+            : undefined,
+        },
+        select: messageSelect,
+      });
+      const message = toMessage(row);
 
-    return toMessage(message);
+      await notifyMessage("message:created", message);
+
+      return message;
+    } catch (error) {
+      if (isMissingAttachment(error)) {
+        throw errors.BAD_REQUEST({ message: "This image is no longer available. Please upload it again." });
+      }
+
+      throw error;
+    }
   });
 
 export const listMessages = readBase
@@ -129,27 +141,27 @@ export const updateMessage = writeBase
       throw errors.BAD_REQUEST({ message: "Restore this message before editing it." });
     }
 
-    const imageUrl = input.imageUrl === undefined ? message.imageUrl : input.imageUrl;
+    const removedAttachment = input.removeImage ? message.attachment : null;
 
-    if (isMessageEmpty({ content: input.content, imageUrl })) {
+    if (isMessageEmpty({ content: input.content, hasImage: !!message.attachment && !removedAttachment })) {
       throw errors.BAD_REQUEST({ message: "Message cannot be empty." });
     }
 
-    const updated = await prisma.message.update({
+    const row = await prisma.message.update({
       where: { id: message.id },
       data: {
-        imageUrl,
         content: toJson(input.content),
         editedAt: new Date(),
+        attachment: removedAttachment ? { delete: true } : undefined,
       },
       select: messageSelect,
     });
 
-    if (message.imageUrl && message.imageUrl !== updated.imageUrl) {
-      await deleteUploadedImage(message.imageUrl);
-    }
+    const updated = toMessage(row);
 
-    return toMessage(updated);
+    await Promise.all([notifyMessage("message:updated", updated), deleteFiles([removedAttachment])]);
+
+    return updated;
   });
 
 export const deleteMessage = writeBase
@@ -173,17 +185,17 @@ export const deleteMessage = writeBase
       throw errors.FORBIDDEN({ message: "You can only delete your own messages." });
     }
 
-    const deleted = await prisma.message.update({
+    const row = await prisma.message.update({
       where: { id: message.id },
-      data: { deletedAt: new Date(), imageUrl: null },
+      data: { deletedAt: new Date(), attachment: message.attachment ? { delete: true } : undefined },
       select: messageSelect,
     });
 
-    if (message.imageUrl) {
-      await deleteUploadedImage(message.imageUrl);
-    }
+    const deleted = toMessage(row);
 
-    return toMessage(deleted);
+    await Promise.all([notifyMessage("message:updated", deleted), deleteFiles([message.attachment])]);
+
+    return deleted;
   });
 
 export const restoreMessage = writeBase
@@ -201,13 +213,17 @@ export const restoreMessage = writeBase
       throw errors.FORBIDDEN({ message: "You can only restore your own messages." });
     }
 
-    const restored = await prisma.message.update({
+    const row = await prisma.message.update({
       where: { id: message.id },
       data: { deletedAt: null },
       select: messageSelect,
     });
 
-    return toMessage(restored);
+    const restored = toMessage(row);
+
+    await notifyMessage("message:updated", restored);
+
+    return restored;
   });
 
 export const listThreadReplies = readBase
@@ -262,6 +278,10 @@ export const toggleMessageReaction = writeBase
       where: { messageId: message.id },
       select: { emoji: true, userId: true },
       orderBy: { createdAt: "asc" },
+    });
+
+    await notifyRoom(channelRoom(message.channelId), {
+      event: { type: "reaction:updated", payload: { messageId: message.id, threadId: message.threadId, reactions } },
     });
 
     return { messageId: message.id, reactions };

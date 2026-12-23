@@ -17,7 +17,9 @@ import {
 } from "@/server/middlewares/security";
 import { requiredWorkspaceAdminMiddleware, requiredWorkspaceMiddleware } from "@/server/middlewares/workspace";
 import { prisma } from "@/server/prisma";
+import { workspaceRoom } from "@/lib/realtime/rooms";
 import { withAuthErrors } from "@/server/services/auth-errors";
+import { disconnectFromChannels, notifyRoom } from "@/server/services/realtime";
 
 const memberInputSchema = workspaceIdSchema.extend({ userId: z.string().min(1) });
 const publicUserSelect = { id: true, name: true, image: true } as const;
@@ -27,6 +29,19 @@ function findMemberId(workspaceId: string, userId: string) {
     where: { organizationId_userId: { organizationId: workspaceId, userId } },
     select: { id: true },
   });
+}
+
+/** Ends the live connections of someone who is no longer in the workspace. */
+async function disconnectFormerMember(workspaceId: string, userId: string) {
+  const channels = await prisma.channel.findMany({ where: { workspaceId }, select: { id: true } });
+
+  await Promise.all([
+    notifyRoom(workspaceRoom(workspaceId), {
+      event: { type: "member:removed", payload: { userId } },
+      disconnect: [userId],
+    }),
+    disconnectFromChannels(channels, [userId]),
+  ]);
 }
 
 export const listMembers = base
@@ -87,6 +102,8 @@ export const removeMember = base
         targetId: input.userId,
       },
     });
+
+    await disconnectFormerMember(context.workspace.id, input.userId);
   });
 
 export const updateMemberRole = base
@@ -116,6 +133,20 @@ export const updateMemberRole = base
         headers: requestHeaders,
       })
     );
+
+    await notifyRoom(workspaceRoom(context.workspace.id), {
+      event: { type: "members:changed", payload: { userId: input.userId } },
+    });
+
+    if (input.role === "member") {
+      // Former admins lose the channels they were never added to.
+      const lostChannels = await prisma.channel.findMany({
+        where: { workspaceId: context.workspace.id, members: { none: { memberId: member.id } } },
+        select: { id: true },
+      });
+
+      await disconnectFromChannels(lostChannels, [input.userId]);
+    }
   });
 
 export const leaveWorkspace = base
@@ -135,6 +166,8 @@ export const leaveWorkspace = base
     await prisma.workspaceActivity.create({
       data: { type: "MEMBER_LEFT", workspaceId: context.workspace.id, targetId: context.user.id },
     });
+
+    await disconnectFormerMember(context.workspace.id, context.user.id);
   });
 
 export const listActivity = base

@@ -16,7 +16,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { useWorkspaceRealtime } from "@/features/workspace/providers/workspace-realtime-provider";
 import { orpc } from "@/lib/orpc";
 
 type DeleteWorkspaceProps = {
@@ -29,13 +28,11 @@ type DeleteWorkspaceProps = {
 export function DeleteWorkspace({ workspaceId, name, open, onOpenChange }: DeleteWorkspaceProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { sendEvent } = useWorkspaceRealtime();
   const [confirmation, setConfirmation] = useState("");
 
   const deletion = useMutation(
     orpc.workspace.delete.mutationOptions({
       onSuccess: () => {
-        sendEvent({ type: "workspace:deleted" });
         void queryClient.invalidateQueries({ queryKey: orpc.workspace.list.key() });
         router.replace("/workspace");
       },

@@ -20,23 +20,25 @@ export const messageContentSchema = richTextSchema.refine(
 );
 
 /** A message needs text, an image, or both. */
-export function isMessageEmpty(message: { content: RichText; imageUrl?: string | null }) {
-  return !message.imageUrl && isRichTextEmpty(message.content);
+export function isMessageEmpty(message: { content: RichText; hasImage: boolean }) {
+  return !message.hasImage && isRichTextEmpty(message.content);
 }
 
 export const createMessageSchema = z
   .object({
     content: messageContentSchema,
     channelId: z.string().min(1, { message: "Channel ID is required" }),
-    imageUrl: z.url().optional(),
+    attachmentId: z.string().optional(),
     threadId: z.string().optional(),
   })
-  .refine((message) => !isMessageEmpty(message), { message: "Message cannot be empty." });
+  .refine((message) => !isMessageEmpty({ content: message.content, hasImage: !!message.attachmentId }), {
+    message: "Message cannot be empty.",
+  });
 
 export const updateMessageSchema = z.object({
   messageId: z.string(),
   content: messageContentSchema,
-  imageUrl: z.url().nullish(),
+  removeImage: z.boolean().optional(),
 });
 
 export const messageIdSchema = z.object({

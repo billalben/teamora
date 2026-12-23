@@ -6,6 +6,7 @@
 pnpm dev          # start dev server
 pnpm build        # production build (also typechecks)
 pnpm lint         # eslint
+pnpm test         # vitest (needs db:up); add --project unit|server|realtime for one
 pnpm typecheck    # generate route types, then tsc --noEmit
 pnpm db:up        # start local Postgres (docker compose)
 pnpm db:down      # stop local Postgres
@@ -14,7 +15,7 @@ pnpm knip         # dead-code / unused-dependency check
 pnpm knip:md      # knip output to markdown
 ```
 
-- **No test suite.** There are no test files, no Jest/Vitest config, and no `test` script in this repo.
+- **Tests** (Vitest, in `tests/`): `unit`, `server` and `realtime` projects. `server` uses real procedures and sessions against a local `teamora_test` database, so run `pnpm db:up` first. Any new procedure that touches a channel needs a permission test in `tests/server/access.test.ts`.
 
 ## Package manager
 
@@ -65,6 +66,17 @@ PostgreSQL via `@prisma/adapter-pg` with `DATABASE_URL` from env. No connection 
 ### File uploads
 
 UploadThing handles file uploads. The router is defined in `app/api/uploadthing/core.ts`. The `utapi` instance (`server/uploadthing.ts`) is used for server-side operations like deletion. `/api/uploadthing` is excluded from the proxy's bot detection.
+
+An `Attachment` row records who uploaded each file. Messages reference attachments by ID, never by URL.
+
+### Realtime
+
+`realtime/index.ts` is a Cloudflare Worker with one Durable Object room per workspace and per channel.
+
+- Clients only listen, through `features/realtime/hooks/use-realtime-room.ts`. Never send events from the client.
+- Procedures publish with `notifyRoom` (`server/services/realtime.ts`) after the database write. When a change takes access away from someone, pass `disconnect` too.
+- Room tokens live in `lib/realtime/token.ts`. `REALTIME_SECRET` must match in the app and the Worker.
+- Event and command types are in `schemas/realtime.ts`, shared by the app, the client and the Worker.
 
 ### TanStack Query
 

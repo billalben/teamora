@@ -21,7 +21,6 @@ import { orpc } from "@/lib/orpc";
 import { toast } from "sonner";
 import { isDefinedError } from "@orpc/client";
 import { useRouter } from "next/navigation";
-import { useWorkspaceRealtime } from "@/features/workspace/providers/workspace-realtime-provider";
 import { useCurrentWorkspace } from "@/features/workspace/hooks/use-current-workspace";
 
 export function CreateNewChannel({ idPrefix = "create-channel" }: { idPrefix?: string }) {
@@ -31,7 +30,6 @@ export function CreateNewChannel({ idPrefix = "create-channel" }: { idPrefix?: s
 
   const router = useRouter();
   const { workspaceId, isAdmin } = useCurrentWorkspace();
-  const { sendEvent } = useWorkspaceRealtime();
 
   const form = useForm<ChannelNameSchemaType>({
     resolver: zodResolver(channelNameSchema),
@@ -42,7 +40,6 @@ export function CreateNewChannel({ idPrefix = "create-channel" }: { idPrefix?: s
     orpc.channel.create.mutationOptions({
       onSuccess: (newChannel) => {
         toast.success(`Channel ${newChannel.name} created successfully`);
-        sendEvent({ type: "channel:created", payload: { channelId: newChannel.id } });
 
         queryClient.invalidateQueries({
           queryKey: orpc.channel.list.key(),

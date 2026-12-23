@@ -11,6 +11,8 @@ export const env = createEnv({
     BETTER_AUTH_URL: z.url(),
     BETTER_AUTH_SECRET: z.string().min(32),
 
+    REALTIME_SECRET: z.string().min(32),
+
     UPLOADTHING_TOKEN: z.string().min(1),
   },
   client: {

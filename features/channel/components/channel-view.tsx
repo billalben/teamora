@@ -10,7 +10,7 @@ import { useChatLayout } from "@/features/workspace/providers/chat-layout-provid
 import { Button } from "@/components/ui/button";
 import { orpc } from "@/lib/orpc";
 import { isDefinedError } from "@orpc/client";
-import { ChannelRealtimeProvider } from "@/features/channel/providers/channel-realtime-provider";
+import { useChannelRealtime } from "@/features/channel/hooks/use-channel-realtime";
 import { ThreadProvider, useThread } from "@/features/thread/providers/thread-provider";
 
 import { ChannelHeader } from "@/features/channel/components/channel-header";
@@ -134,11 +134,11 @@ function ChannelPageMain({ channelId }: { channelId: string }) {
 }
 
 export function ChannelView({ channelId }: { channelId: string }) {
+  useChannelRealtime(channelId);
+
   return (
     <ThreadProvider>
-      <ChannelRealtimeProvider channelId={channelId}>
-        <ChannelPageMain channelId={channelId} />
-      </ChannelRealtimeProvider>
+      <ChannelPageMain channelId={channelId} />
     </ThreadProvider>
   );
 }

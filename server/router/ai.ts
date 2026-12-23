@@ -145,14 +145,11 @@ export const generateCompose = base
     const markdown = jsonToMarkdown(input.content);
 
     const system = [
-      `"Do not address the user, ask questions, add greetings, or include
-commentary.",
-"Keep existing links/mentions intact. Do not change code blocks or inline
-code content.",
-"Output strictly in Markdown (paragraphs and optional bullet lists). Do
-not output any HTML or images.",
-"Return ONLY the rewritten content. No preamble, headings, or closing
-remarks.",`,
+      "Rewrite the user's message so it is clear and correct, in the same language and tone.",
+      "Do not address the user, ask questions, add greetings, or include commentary.",
+      "Keep existing links and mentions intact. Do not change code blocks or inline code.",
+      "Output Markdown only: paragraphs and optional bullet lists, without HTML or images.",
+      "Return only the rewritten message, with no preamble, headings, or closing remarks.",
     ].join("\n");
 
     const result = streamText({

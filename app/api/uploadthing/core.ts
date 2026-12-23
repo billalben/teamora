@@ -1,5 +1,6 @@
 import { createUploadthing, type FileRouter } from "uploadthing/next";
 import { UploadThingError } from "uploadthing/server";
+import { prisma } from "@/server/prisma";
 import { getCurrentUser } from "@/server/session";
 
 const f = createUploadthing();
@@ -20,9 +21,14 @@ export const ourFileRouter = {
 
       return { userId: user.id };
     })
-    .onUploadComplete(async ({ metadata }) => {
+    .onUploadComplete(async ({ metadata, file }) => {
+      const attachment = await prisma.attachment.create({
+        data: { key: file.key, url: file.ufsUrl, uploaderId: metadata.userId },
+        select: { id: true },
+      });
+
       // Sent to the client-side `onClientUploadComplete` callback.
-      return { uploadedBy: metadata.userId };
+      return { attachmentId: attachment.id };
     }),
 } satisfies FileRouter;
 

@@ -21,6 +21,7 @@ import {
   toggleMessageReaction,
   updateMessage,
 } from "./message";
+import { createRealtimeToken } from "./realtime";
 import { createWorkspace, deleteWorkspace, listWorkspaces, updateWorkspace } from "./workspace";
 
 export const router = {
@@ -67,6 +68,9 @@ export const router = {
     reaction: {
       toggle: toggleMessageReaction,
     },
+  },
+  realtime: {
+    token: createRealtimeToken,
   },
   attachment: {
     deleteUpload,

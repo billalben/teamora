@@ -6,7 +6,7 @@ export const messageSelect = {
   channelId: true,
   threadId: true,
   content: true,
-  imageUrl: true,
+  attachment: { select: { url: true } },
   createdAt: true,
   editedAt: true,
   deletedAt: true,
@@ -21,11 +21,11 @@ type MessageRow = Prisma.MessageGetPayload<{ select: typeof messageSelect }>;
  * Shapes a row for clients. Deleted messages stay in the database so their
  * author can undo, but only ever leave the server as an empty tombstone.
  */
-export function toMessage({ _count, content, imageUrl, ...row }: MessageRow): Message {
+export function toMessage({ _count, content, attachment, ...row }: MessageRow): Message {
   return {
     ...row,
     content: row.deletedAt ? null : (content as RichText),
-    imageUrl: row.deletedAt ? null : imageUrl,
+    imageUrl: row.deletedAt ? null : (attachment?.url ?? null),
     replyCount: _count.replies,
   };
 }

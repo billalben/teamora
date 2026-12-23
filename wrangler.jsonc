@@ -11,6 +11,10 @@
       }
     ]
   },
+  // Set with `wrangler secret put REALTIME_SECRET`; read from .env.local in development.
+  "secrets": {
+    "required": ["REALTIME_SECRET"]
+  },
   "migrations": [
     {
       "tag": "v1", // Should be unique for each entry

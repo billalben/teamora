@@ -13,7 +13,10 @@ import {
 } from "@/server/middlewares/security";
 import { requiredWorkspaceAdminMiddleware, requiredWorkspaceMiddleware } from "@/server/middlewares/workspace";
 import { prisma } from "@/server/prisma";
+import { workspaceRoom } from "@/lib/realtime/rooms";
+import { deleteFiles } from "@/server/services/attachments";
 import { withAuthErrors } from "@/server/services/auth-errors";
+import { disconnectFromChannels, notifyRoom } from "@/server/services/realtime";
 
 export const listWorkspaces = base
   .use(requiredAuthMiddleware)
@@ -62,6 +65,8 @@ export const updateWorkspace = base
   .output(z.void())
   .handler(async ({ context, input }) => {
     await prisma.organization.update({ where: { id: context.workspace.id }, data: { name: input.name } });
+
+    await notifyRoom(workspaceRoom(context.workspace.id), { event: { type: "workspace:updated" } });
   });
 
 export const deleteWorkspace = base
@@ -77,6 +82,18 @@ export const deleteWorkspace = base
       throw errors.FORBIDDEN({ message: "Only the workspace owner can delete it." });
     }
 
+    const { id: workspaceId } = context.workspace;
+    const [channels, attachments] = await Promise.all([
+      prisma.channel.findMany({ where: { workspaceId }, select: { id: true } }),
+      prisma.attachment.findMany({ where: { message: { channel: { workspaceId } } }, select: { key: true } }),
+    ]);
+
     // Members, invitations, channels, messages and activity cascade.
-    await prisma.organization.delete({ where: { id: context.workspace.id } });
+    await prisma.organization.delete({ where: { id: workspaceId } });
+
+    await Promise.all([
+      notifyRoom(workspaceRoom(workspaceId), { event: { type: "workspace:deleted" }, disconnect: "everyone" }),
+      disconnectFromChannels(channels, "everyone"),
+      deleteFiles(attachments),
+    ]);
   });

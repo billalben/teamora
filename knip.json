@@ -1,7 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "tags": ["-lintignore"],
-  "entry": ["components/ui/{avatar,command,kbd,scroll-area,tabs}.tsx"],
+  "entry": ["components/ui/{avatar,command,kbd,scroll-area,tabs}.tsx", "tests/support/empty.ts"],
   "ignoreIssues": {
     "components/ui/**": ["exports", "types"]
   }

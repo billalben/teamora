@@ -13,8 +13,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { useCurrentUser } from "@/features/auth/providers/current-user-provider";
-import { useWorkspaceRealtime } from "@/features/workspace/providers/workspace-realtime-provider";
 import { orpc } from "@/lib/orpc";
 
 type LeaveWorkspaceProps = {
@@ -27,13 +25,10 @@ type LeaveWorkspaceProps = {
 export function LeaveWorkspace({ workspaceId, name, open, onOpenChange }: LeaveWorkspaceProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { id: userId } = useCurrentUser();
-  const { sendEvent } = useWorkspaceRealtime();
 
   const leave = useMutation(
     orpc.workspace.member.leave.mutationOptions({
       onSuccess: () => {
-        sendEvent({ type: "member:left", payload: { userId } });
         void queryClient.invalidateQueries({ queryKey: orpc.workspace.list.key() });
         router.replace("/workspace");
       },

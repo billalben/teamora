@@ -19,7 +19,6 @@ import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field
 import { orpc } from "@/lib/orpc";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { useWorkspaceRealtime } from "@/features/workspace/providers/workspace-realtime-provider";
 
 type EditChannelProps = {
   channelId: string;
@@ -34,7 +33,6 @@ export function EditChannel({ channelId, channelName, open: openProp, onOpenChan
   const isControlled = openProp !== undefined;
   const open = isControlled ? openProp : internalOpen;
   const queryClient = useQueryClient();
-  const { sendEvent } = useWorkspaceRealtime();
 
   const form = useForm<ChannelNameSchemaType>({
     resolver: zodResolver(channelNameSchema),
@@ -45,7 +43,6 @@ export function EditChannel({ channelId, channelName, open: openProp, onOpenChan
     orpc.channel.update.mutationOptions({
       onSuccess: (channel) => {
         toast.success(`Channel renamed to ${channel.name}`);
-        sendEvent({ type: "channel:updated", payload: { channelId } });
         queryClient.invalidateQueries({ queryKey: orpc.channel.list.key() });
         queryClient.invalidateQueries({ queryKey: orpc.channel.get.key({ input: { channelId } }) });
         setOpen(false);

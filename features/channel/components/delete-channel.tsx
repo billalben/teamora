@@ -18,7 +18,6 @@ import { Input } from "@/components/ui/input";
 import { orpc } from "@/lib/orpc";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { useWorkspaceRealtime } from "@/features/workspace/providers/workspace-realtime-provider";
 
 type DeleteChannelProps = {
   channelId: string;
@@ -36,7 +35,6 @@ export function DeleteChannel({ channelId, channelName, open: openProp, onOpenCh
   const router = useRouter();
   const params = useParams<{ workspaceId: string }>();
   const queryClient = useQueryClient();
-  const { sendEvent } = useWorkspaceRealtime();
 
   const canDelete = confirmation.trim() === channelName;
 
@@ -44,7 +42,6 @@ export function DeleteChannel({ channelId, channelName, open: openProp, onOpenCh
     orpc.channel.delete.mutationOptions({
       onSuccess: () => {
         toast.success(`Channel ${channelName} deleted`);
-        sendEvent({ type: "channel:deleted", payload: { channelId } });
         setOpen(false);
         setConfirmation("");
 

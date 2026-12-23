@@ -1,4 +1,4 @@
-import { type ArcjetDecision, type ArcjetNextRequest, sensitiveInfo } from "@arcjet/next";
+import { type ArcjetDecision, type ArcjetNextRequest } from "@arcjet/next";
 import { aj, detectBot, shield, slidingWindow } from "@/server/arcjet";
 import { base } from "./base";
 
@@ -7,9 +7,6 @@ type SecurityClient = {
 };
 
 const perMinute = (max: number) => slidingWindow({ mode: "LIVE", interval: "1m", max });
-
-const blockSensitiveInfo = () =>
-  sensitiveInfo({ mode: "LIVE", allow: ["CREDIT_CARD_NUMBER", "EMAIL", "PHONE_NUMBER", "IP_ADDRESS"] });
 
 /** Turns an Arcjet client into a middleware that maps denials to typed errors. */
 function createSecurityMiddleware(client: SecurityClient) {
@@ -29,10 +26,6 @@ function createSecurityMiddleware(client: SecurityClient) {
 
       if (reason.isRateLimit()) {
         throw errors.RATE_LIMITER({ message: "Access denied: Rate limit exceeded." });
-      }
-
-      if (reason.isSensitiveInfo()) {
-        throw errors.BAD_REQUEST({ message: "Access denied: Sensitive information detected." });
       }
 
       if (reason.isBot()) {
@@ -62,14 +55,11 @@ export const readSecurityMiddleware = createSecurityMiddleware(aj.withRule(perMi
 export const writeSecurityMiddleware = createSecurityMiddleware(aj.withRule(perMinute(50)));
 
 /** For rare, expensive operations such as creating channels or managing members. */
-export const heavyWriteSecurityMiddleware = createSecurityMiddleware(
-  aj.withRule(perMinute(8)).withRule(blockSensitiveInfo())
-);
+export const heavyWriteSecurityMiddleware = createSecurityMiddleware(aj.withRule(perMinute(8)));
 
 export const aiSecurityMiddleware = createSecurityMiddleware(
   aj
     .withRule(shield({ mode: "LIVE" }))
     .withRule(perMinute(6))
     .withRule(detectBot({ mode: "LIVE", allow: ["CATEGORY:SEARCH_ENGINE", "CATEGORY:PREVIEW"] }))
-    .withRule(blockSensitiveInfo())
 );

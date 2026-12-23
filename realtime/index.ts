@@ -1,129 +1,190 @@
-import { PresenceMessageSchema, RealtimeEventSchema } from "@/schemas/realtime";
-import { publicUserSchema } from "@/schemas/user";
-import { Connection, routePartykitRequest, Server } from "partyserver";
-import z from "zod";
+import { type Connection, type ConnectionContext, routePartykitRequest, Server } from "partyserver";
+import { isWorkspaceRoom } from "@/lib/realtime/rooms";
+import { TOKEN_LIFETIME_MS, verifyRoomToken } from "@/lib/realtime/token";
+import {
+  ACCESS_REVOKED_CODE,
+  REAUTHENTICATE_CODE,
+  type RealtimeEvent,
+  type RoomCommand,
+  roomCommandSchema,
+} from "@/schemas/realtime";
 
-const ConnectionStateSchema = z
-  .object({
-    user: publicUserSchema.nullable().optional(),
-  })
-  .nullable();
+/**
+ * Access is only checked when a socket opens, so none stays open longer than
+ * this. It bounds the effect of a missed disconnect or a signed-out session.
+ */
+const MAX_CONNECTION_AGE_MS = 15 * 60 * 1000;
 
-type ConnectionState = z.infer<typeof ConnectionStateSchema>;
+// Set by the Worker from a verified token, replacing anything the client sent.
+const USER_ID_HEADER = "x-room-user-id";
+const ISSUED_AT_HEADER = "x-room-token-issued-at";
 
-type Message = z.infer<typeof PresenceMessageSchema>;
+const REVOCATIONS_KEY = "revocations";
 
-// Define your Server
-export class Chat extends Server {
+type ConnectionState = { userId: string; clientId: string | null; connectedAt: number };
+type Revocations = Record<string, number>;
+
+/**
+ * One room per workspace and per channel. The app server decides who may join
+ * and what is broadcast; a client can only listen.
+ */
+export class Chat extends Server<Env> {
   static options = {
     hibernate: true,
   };
 
-  onConnect(connection: Connection) {
-    console.log("Connected", connection.id, "to server", this.name);
+  /** Refuses people who lost access after their token was issued. */
+  async fetch(request: Request) {
+    const userId = request.headers.get(USER_ID_HEADER);
 
-    // send current presence to the newly onConnect user
-    connection.send(JSON.stringify(this.getPresenceMessage()));
-  }
+    if (userId) {
+      const revokedAt = (await this.getRevocations())[userId] ?? 0;
 
-  onClose(connection: Connection) {
-    console.log("User disconnected", connection.id);
-
-    this.updateUsers();
-  }
-
-  onError(connection: Connection) {
-    console.log("Connection error", connection.id);
-
-    this.updateUsers();
-  }
-
-  onMessage(connection: Connection, message: string) {
-    try {
-      const parsed = JSON.parse(message);
-
-      const presence = PresenceMessageSchema.safeParse(parsed);
-
-      if (presence.success) {
-        if (presence.data.type === "add-user") {
-          // store user info on the connection
-          this.setConnectionState(connection, { user: presence.data.payload });
-
-          // broadcast updated presence to all clients
-          this.updateUsers();
-
-          return;
-        }
-
-        if (presence.data.type === "remove-user") {
-          this.setConnectionState(connection, null);
-
-          this.updateUsers();
-
-          return;
-        }
-      }
-
-      const realtimeEvent = RealtimeEventSchema.safeParse(parsed);
-
-      if (realtimeEvent.success) {
-        const payload = JSON.stringify(realtimeEvent.data);
-
-        // dont echo the event back to the sender, they already applied it optimistically
-        this.broadcast(payload, [connection.id]);
-        return;
-      }
-    } catch (error) {
-      console.log("error processing message: ", error);
-    }
-  }
-
-  updateUsers() {
-    const presenceMessage = JSON.stringify(this.getPresenceMessage());
-
-    // use partyservers built in boardcast method
-    this.broadcast(presenceMessage);
-  }
-
-  getPresenceMessage() {
-    return {
-      type: "presence",
-      payload: { users: this.getUsers() },
-    } satisfies Message;
-  }
-
-  getUsers() {
-    const users = new Map();
-
-    for (const connection of this.getConnections()) {
-      const state = this.getConnectionState(connection);
-
-      if (state?.user) {
-        users.set(state.user.id, state.user);
+      if (Number(request.headers.get(ISSUED_AT_HEADER)) <= revokedAt) {
+        return new Response("Access revoked", { status: 403 });
       }
     }
 
-    return Array.from(users.values());
+    return super.fetch(request);
   }
 
-  private setConnectionState(connection: Connection, state: ConnectionState) {
-    connection.setState(state);
-  }
+  async onConnect(connection: Connection<ConnectionState>, { request }: ConnectionContext) {
+    connection.setState({
+      userId: request.headers.get(USER_ID_HEADER)!,
+      clientId: new URL(request.url).searchParams.get("clientId"),
+      connectedAt: Date.now(),
+    });
 
-  private getConnectionState(connection: Connection): ConnectionState {
-    const result = ConnectionStateSchema.safeParse(connection.state);
-
-    if (result.success) {
-      return result.data;
+    if ((await this.ctx.storage.getAlarm()) === null) {
+      await this.ctx.storage.setAlarm(Date.now() + MAX_CONNECTION_AGE_MS);
     }
 
-    return null;
+    this.broadcastPresence();
+  }
+
+  onClose() {
+    this.broadcastPresence();
+  }
+
+  onError() {
+    this.broadcastPresence();
+  }
+
+  /** Commands from the app server. The Worker has already authenticated them. */
+  async onRequest(request: Request) {
+    const command = roomCommandSchema.safeParse(await request.json().catch(() => null));
+
+    if (request.method !== "POST" || !command.success) {
+      return new Response("Invalid command", { status: 400 });
+    }
+
+    const { event, excludeClientId, disconnect, issuedAt } = command.data;
+
+    // Before disconnecting, so people learn why they are being disconnected.
+    if (event) this.send(event, excludeClientId);
+    if (disconnect) await this.disconnect(disconnect, issuedAt);
+
+    return new Response(null, { status: 204 });
+  }
+
+  async onAlarm() {
+    const now = Date.now();
+    let oldest: number | null = null;
+
+    for (const connection of this.getConnections<ConnectionState>()) {
+      const connectedAt = connection.state?.connectedAt ?? 0;
+
+      if (now - connectedAt >= MAX_CONNECTION_AGE_MS) {
+        connection.close(REAUTHENTICATE_CODE, "Reauthenticate");
+      } else {
+        oldest = Math.min(oldest ?? connectedAt, connectedAt);
+      }
+    }
+
+    if (oldest !== null) await this.ctx.storage.setAlarm(oldest + MAX_CONNECTION_AGE_MS);
+  }
+
+  private send(event: RealtimeEvent, excludeClientId?: string) {
+    const message = JSON.stringify(event);
+
+    for (const connection of this.getConnections<ConnectionState>()) {
+      // A closing connection stays listed until the client confirms, and sending to it throws.
+      if (connection.readyState !== WebSocket.OPEN) continue;
+      if (excludeClientId && connection.state?.clientId === excludeClientId) continue;
+
+      connection.send(message);
+    }
+  }
+
+  private async disconnect(target: NonNullable<RoomCommand["disconnect"]>, issuedAt: number) {
+    const connections = [...this.getConnections<ConnectionState>()];
+    const userIds = target === "everyone" ? connections.flatMap(({ state }) => (state ? [state.userId] : [])) : target;
+
+    // Recorded first, so nobody slips back in with a token they already hold.
+    // Older entries only match tokens that have expired by now.
+    const recent = Object.entries(await this.getRevocations()).filter(([, at]) => issuedAt - at < TOKEN_LIFETIME_MS);
+    const added = userIds.map((userId) => [userId, issuedAt] as const);
+    await this.ctx.storage.put(REVOCATIONS_KEY, Object.fromEntries([...recent, ...added]) satisfies Revocations);
+
+    for (const connection of connections) {
+      if (connection.state && userIds.includes(connection.state.userId)) {
+        connection.close(ACCESS_REVOKED_CODE, "Access revoked");
+      }
+    }
+  }
+
+  private async getRevocations() {
+    return (await this.ctx.storage.get<Revocations>(REVOCATIONS_KEY)) ?? {};
+  }
+
+  private broadcastPresence() {
+    if (!isWorkspaceRoom(this.name)) return;
+
+    const userIds = new Set<string>();
+
+    for (const { state, readyState } of this.getConnections<ConnectionState>()) {
+      if (state && readyState === WebSocket.OPEN) userIds.add(state.userId);
+    }
+
+    this.send({ type: "presence:updated", payload: { userIds: [...userIds] } });
   }
 }
 
+async function sha256(value: string) {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
+}
+
+/** Compares hashes in full, so timing says nothing about the secret. */
+async function isAppServer(request: Request, secret: string) {
+  const actual = await sha256(request.headers.get("Authorization") ?? "");
+  const expected = await sha256(`Bearer ${secret}`);
+
+  return actual.reduce((difference, byte, index) => difference | (byte ^ expected[index]), 0) === 0;
+}
+
 export default {
-  // Set up your fetch handler to use configured Servers
-  async fetch(request: Request, env: Env): Promise<Response> {
-    return (await routePartykitRequest(request, env)) || new Response("Not Found", { status: 404 });
+  async fetch(request, env) {
+    const response = await routePartykitRequest(request, env, {
+      onBeforeConnect: async (upgrade, { name }) => {
+        const token = new URL(request.url).searchParams.get("token") ?? "";
+
+        const claims = await verifyRoomToken(env.REALTIME_SECRET, token, name);
+
+        if (!claims) return new Response("Unauthorized", { status: 401 });
+
+        const headers = new Headers(upgrade.headers);
+        headers.set(USER_ID_HEADER, claims.userId);
+        headers.set(ISSUED_AT_HEADER, String(claims.issuedAt));
+
+        return new Request(upgrade, { headers });
+      },
+      onBeforeRequest: async () => {
+        if (!(await isAppServer(request, env.REALTIME_SECRET))) {
+          return new Response("Unauthorized", { status: 401 });
+        }
+      },
+    });
+
+    return response ?? new Response("Not Found", { status: 404 });
   },
 } satisfies ExportedHandler<Env>;

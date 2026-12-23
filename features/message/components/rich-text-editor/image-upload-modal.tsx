@@ -7,7 +7,7 @@ import { toast } from "sonner";
 type ImageUploadModalProps = {
   isOpen: boolean;
   handleModal: (isOpen: boolean) => void;
-  onUploadComplete: (attachment: { url: string; key: string; name: string }) => void;
+  onUploadComplete: (attachment: { id: string; url: string; name: string }) => void;
   handleStartUpload: () => void;
   handleUploadError: () => void;
   isUploading: boolean;
@@ -52,7 +52,7 @@ export function ImageUploadModal({
             if (!file) return;
 
             toast.success("Image uploaded successfully!");
-            onUploadComplete({ url: file.ufsUrl, key: file.key, name: file.name });
+            onUploadComplete({ id: file.serverData.attachmentId, url: file.ufsUrl, name: file.name });
           }}
           onUploadError={(error) => {
             handleUploadError();

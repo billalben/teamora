@@ -5,7 +5,6 @@ import { useMemo } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useCurrentUser } from "@/features/auth/providers/current-user-provider";
-import { useChannelRealtime } from "@/features/channel/providers/channel-realtime-provider";
 import { groupReactions } from "@/features/message/lib/group-reactions";
 import { orpc } from "@/lib/orpc";
 import { snapshotMessages, toggleReaction, updateMessage } from "@/lib/query/message-cache";
@@ -16,7 +15,6 @@ import { EmojiReaction } from "./emoji-reaction";
 export function ReactionsBar({ message }: { message: Message }) {
   const queryClient = useQueryClient();
   const { id: userId } = useCurrentUser();
-  const { sendEvent } = useChannelRealtime();
   const groups = useMemo(() => groupReactions(message.reactions, userId), [message.reactions, userId]);
 
   const toggleMutation = useMutation(
@@ -35,9 +33,8 @@ export function ReactionsBar({ message }: { message: Message }) {
         context?.rollback();
         toast.error("Failed to update reaction");
       },
-      onSuccess: ({ messageId, reactions }) => {
+      onSuccess: ({ reactions }) => {
         updateMessage(queryClient, message, (current) => ({ ...current, reactions }));
-        sendEvent({ type: "reaction:updated", payload: { messageId, threadId: message.threadId, reactions } });
       },
     })
   );

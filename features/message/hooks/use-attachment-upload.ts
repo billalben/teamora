@@ -6,8 +6,8 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 export type StagedAttachment = {
+  id: string;
   url: string;
-  key: string;
   name: string;
 };
 
@@ -51,7 +51,7 @@ export function useAttachmentUpload() {
 
   const removeStagedAttachment = () => {
     if (!stagedAttachment) return;
-    removeStagedAttachmentMutation.mutate({ fileKey: stagedAttachment.key });
+    removeStagedAttachmentMutation.mutate({ attachmentId: stagedAttachment.id });
   };
 
   return {

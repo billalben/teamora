@@ -19,7 +19,6 @@ import { cn } from "@/lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isWorkspaceAdmin } from "@/schemas/member";
 import { useCurrentWorkspace } from "@/features/workspace/hooks/use-current-workspace";
-import { useWorkspaceRealtime } from "@/features/workspace/providers/workspace-realtime-provider";
 import { toast } from "sonner";
 
 type ManageChannelMembersProps = {
@@ -31,7 +30,6 @@ type ManageChannelMembersProps = {
 export function ManageChannelMembers({ channelId, open, onOpenChange }: ManageChannelMembersProps) {
   const queryClient = useQueryClient();
   const { workspaceId } = useCurrentWorkspace();
-  const { sendEvent } = useWorkspaceRealtime();
   const [search, setSearch] = useState("");
   const [pendingUserIds, setPendingUserIds] = useState<string[] | null>(null);
 
@@ -48,9 +46,8 @@ export function ManageChannelMembers({ channelId, open, onOpenChange }: ManageCh
 
   const updateMutation = useMutation(
     orpc.channel.member.update.mutationOptions({
-      onSuccess: (_data, variables) => {
+      onSuccess: () => {
         toast.success("Channel members updated");
-        sendEvent({ type: "channel:access:changed", payload: { channelId, userIds: variables.userIds } });
         queryClient.invalidateQueries({ queryKey: orpc.channel.member.list.key({ input: { channelId } }) });
         queryClient.invalidateQueries({ queryKey: orpc.channel.list.key() });
         setPendingUserIds(null);

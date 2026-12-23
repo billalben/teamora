@@ -46,7 +46,14 @@ export async function getChannelAccess(userId: string, channelId: string) {
 export async function getAccessibleMessage(userId: string, messageId: string) {
   const message = await prisma.message.findUnique({
     where: { id: messageId },
-    select: { id: true, channelId: true, threadId: true, authorId: true, imageUrl: true, deletedAt: true },
+    select: {
+      id: true,
+      channelId: true,
+      threadId: true,
+      authorId: true,
+      deletedAt: true,
+      attachment: { select: { key: true } },
+    },
   });
 
   if (!message || !(await getChannelAccess(userId, message.channelId))) return null;

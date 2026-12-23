@@ -22,15 +22,16 @@ export function MessageComposer({ channelId, threadId }: MessageComposerProps) {
   const [editorKey, setEditorKey] = useState(0);
   const upload = useAttachmentUpload();
 
+  const attachment = upload.stagedAttachment;
+
   const sendMessage = useSendMessage({
+    imageUrl: attachment?.url,
     onSent: () => {
       setContent(EMPTY_RICH_TEXT);
       setEditorKey((key) => key + 1);
       upload.clearStagedAttachment();
     },
   });
-
-  const imageUrl = upload.stagedAttachment?.url;
 
   return (
     <>
@@ -42,18 +43,18 @@ export function MessageComposer({ channelId, threadId }: MessageComposerProps) {
           <Button
             type="button"
             size="sm"
-            onClick={() => sendMessage.mutate({ content, channelId, threadId, imageUrl })}
-            disabled={sendMessage.isPending || isMessageEmpty({ content, imageUrl })}
+            onClick={() => sendMessage.mutate({ content, channelId, threadId, attachmentId: attachment?.id })}
+            disabled={sendMessage.isPending || isMessageEmpty({ content, hasImage: !!attachment })}
           >
             <SendIcon className="size-4 mr-1" />
             Send
           </Button>
         }
         footerLeft={
-          upload.stagedAttachment ? (
+          attachment ? (
             <AttachmentChip
-              url={upload.stagedAttachment.url}
-              fileName={upload.stagedAttachment.name}
+              url={attachment.url}
+              fileName={attachment.name}
               onRemoveImage={upload.removeStagedAttachment}
               isRemoving={upload.isRemovingAttachment}
             />

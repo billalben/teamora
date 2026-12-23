@@ -12,7 +12,9 @@ import {
 } from "@/server/middlewares/security";
 import { requiredWorkspaceAdminMiddleware } from "@/server/middlewares/workspace";
 import { prisma } from "@/server/prisma";
+import { workspaceRoom } from "@/lib/realtime/rooms";
 import { withAuthErrors } from "@/server/services/auth-errors";
+import { notifyRoom } from "@/server/services/realtime";
 
 export const listInvitations = base
   .use(requiredAuthMiddleware)
@@ -110,6 +112,10 @@ export const acceptInvitation = base
 
     await prisma.workspaceActivity.create({
       data: { type: "MEMBER_JOINED", workspaceId, targetId: context.user.id },
+    });
+
+    await notifyRoom(workspaceRoom(workspaceId), {
+      event: { type: "members:changed", payload: { userId: context.user.id } },
     });
 
     return { workspaceId };

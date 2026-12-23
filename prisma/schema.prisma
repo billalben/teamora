@@ -26,6 +26,7 @@ model User {
   sentInvitations   Invitation[]
   createdChannels   Channel[]
   messages          Message[]
+  attachments       Attachment[]
   reactions         MessageReaction[]
   performedActivity WorkspaceActivity[] @relation("ActivityActor")
   subjectOfActivity WorkspaceActivity[] @relation("ActivityTarget")
@@ -171,7 +172,6 @@ model Message {
   id        String    @id @default(uuid())
   /// Tiptap document.
   content   Json
-  imageUrl  String?
   createdAt DateTime  @default(now())
   editedAt  DateTime?
   deletedAt DateTime?
@@ -186,11 +186,30 @@ model Message {
   thread   Message?  @relation("MessageThread", fields: [threadId], references: [id], onDelete: Cascade)
   replies  Message[] @relation("MessageThread")
 
-  reactions MessageReaction[]
+  attachment Attachment?
+  reactions  MessageReaction[]
 
   @@index([channelId, threadId, createdAt, id])
   @@index([threadId, createdAt])
   @@index([authorId])
+}
+
+/// An uploaded image. Only its uploader can attach or delete it.
+model Attachment {
+  id        String   @id @default(uuid())
+  /// UploadThing file key.
+  key       String   @unique
+  url       String
+  createdAt DateTime @default(now())
+
+  uploaderId String
+  uploader   User   @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+
+  /// Null until the message is sent.
+  messageId String?  @unique
+  message   Message? @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([uploaderId])
 }
 
 model MessageReaction {

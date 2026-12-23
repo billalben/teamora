@@ -20,12 +20,19 @@ import {
 } from "@/server/middlewares/security";
 import { requiredWorkspaceAdminMiddleware, requiredWorkspaceMiddleware } from "@/server/middlewares/workspace";
 import { prisma } from "@/server/prisma";
+import { channelRoom, workspaceRoom } from "@/lib/realtime/rooms";
+import { deleteFiles } from "@/server/services/attachments";
 import { getChannelAccess } from "@/server/services/channel-access";
+import { notifyRoom } from "@/server/services/realtime";
 
 const channelSummarySelect = { id: true, name: true, createdById: true } as const;
 
 function isNameTaken(error: unknown) {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
+}
+
+function notifyChannelsChanged(workspaceId: string, channelId: string) {
+  return notifyRoom(workspaceRoom(workspaceId), { event: { type: "channels:changed", payload: { channelId } } });
 }
 
 const channelBase = base.$context<{ user: CurrentUser }>();
@@ -74,7 +81,7 @@ export const createChannel = base
     }
 
     try {
-      return await prisma.channel.create({
+      const channel = await prisma.channel.create({
         data: {
           name: input.name,
           workspaceId: context.workspace.id,
@@ -83,6 +90,10 @@ export const createChannel = base
         },
         select: channelSummarySelect,
       });
+
+      await notifyChannelsChanged(context.workspace.id, channel.id);
+
+      return channel;
     } catch (error) {
       if (isNameTaken(error)) {
         throw errors.BAD_REQUEST({ message: "A channel with this name already exists." });
@@ -145,11 +156,15 @@ export const updateChannel = base
   .output(channelSummarySchema)
   .handler(async ({ context, input, errors }) => {
     try {
-      return await prisma.channel.update({
+      const channel = await prisma.channel.update({
         where: { id: context.channel.id },
         data: { name: input.name },
         select: channelSummarySelect,
       });
+
+      await notifyChannelsChanged(context.channel.workspaceId, channel.id);
+
+      return channel;
     } catch (error) {
       if (isNameTaken(error)) {
         throw errors.BAD_REQUEST({ message: "A channel with this name already exists." });
@@ -168,8 +183,20 @@ export const deleteChannel = base
   .use(requiredChannelAdminMiddleware)
   .output(z.void())
   .handler(async ({ context }) => {
-    // Messages and channel members cascade.
-    await prisma.channel.delete({ where: { id: context.channel.id } });
+    const { id: channelId, workspaceId } = context.channel;
+    const attachments = await prisma.attachment.findMany({
+      where: { message: { channelId } },
+      select: { key: true },
+    });
+
+    // Messages, attachments and channel members cascade.
+    await prisma.channel.delete({ where: { id: channelId } });
+
+    await Promise.all([
+      notifyRoom(channelRoom(channelId), { disconnect: "everyone" }),
+      notifyChannelsChanged(workspaceId, channelId),
+      deleteFiles(attachments),
+    ]);
   });
 
 export const listChannelMembers = base
@@ -222,12 +249,23 @@ export const updateChannelMembers = base
     });
     const memberIds = members.map(({ id }) => id);
 
+    // Admins keep access to every channel, so they stay connected.
+    const removed = await prisma.channelMember.findMany({
+      where: { channelId, memberId: { notIn: memberIds }, member: { role: "member" } },
+      select: { member: { select: { userId: true } } },
+    });
+
     await prisma.$transaction([
       prisma.channelMember.deleteMany({ where: { channelId, memberId: { notIn: memberIds } } }),
       prisma.channelMember.createMany({
         data: memberIds.map((memberId) => ({ channelId, memberId })),
         skipDuplicates: true,
       }),
+    ]);
+
+    await Promise.all([
+      notifyRoom(channelRoom(channelId), { disconnect: removed.map(({ member }) => member.userId) }),
+      notifyChannelsChanged(workspaceId, channelId),
     ]);
   });
 
@@ -251,4 +289,6 @@ export const leaveChannel = base
     await prisma.channelMember.deleteMany({
       where: { channelId: context.channel.id, memberId: context.memberId },
     });
+
+    await notifyRoom(channelRoom(context.channel.id), { disconnect: [context.user.id] });
   });

@@ -19,7 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useCurrentUser } from "@/features/auth/providers/current-user-provider";
 import { useCurrentWorkspace } from "@/features/workspace/hooks/use-current-workspace";
-import { useWorkspaceRealtime } from "@/features/workspace/providers/workspace-realtime-provider";
+import { useOnlineUserIds } from "@/features/workspace/providers/workspace-realtime-provider";
 import { orpc } from "@/lib/orpc";
 import type { WorkspaceMember } from "@/schemas/member";
 import { MemberActivityFeed } from "./member-activity-feed";
@@ -34,7 +34,7 @@ export function MembersOverview() {
   const queryClient = useQueryClient();
   const currentUser = useCurrentUser();
   const { workspaceId, isAdmin } = useCurrentWorkspace();
-  const { onlineUserIds, sendEvent } = useWorkspaceRealtime();
+  const onlineUserIds = useOnlineUserIds();
 
   const { data: members, isError } = useQuery(orpc.workspace.member.list.queryOptions({ input: { workspaceId } }));
   const { data: activities } = useQuery(
@@ -45,8 +45,7 @@ export function MembersOverview() {
 
   const roleMutation = useMutation(
     orpc.workspace.member.updateRole.mutationOptions({
-      onSuccess: (_data, { userId }) => {
-        sendEvent({ type: "member:updated", payload: { userId } });
+      onSuccess: () => {
         void refreshMembers();
       },
       onError: (error) => toast.error(error.message),
@@ -55,8 +54,7 @@ export function MembersOverview() {
 
   const removeMutation = useMutation(
     orpc.workspace.member.remove.mutationOptions({
-      onSuccess: (_data, { userId }) => {
-        sendEvent({ type: "member:removed", payload: { userId } });
+      onSuccess: () => {
         void refreshMembers();
       },
       onError: (error) => toast.error(error.message),
