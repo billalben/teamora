@@ -8,7 +8,7 @@ import { ProfileForm } from "@/features/auth/components/profile-form";
 import { GUEST_LIFETIME_HOURS } from "@/lib/guest";
 import { getCurrentUser } from "@/server/session";
 
-export const metadata: Metadata = { title: "Account | Teamora" };
+export const metadata: Metadata = { title: "Account" };
 
 export default async function AccountPage() {
   const user = await getCurrentUser();

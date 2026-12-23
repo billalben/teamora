@@ -1,0 +1,1 @@
+Teamora: team chat that tells you what you missed, above a channel with a thread open

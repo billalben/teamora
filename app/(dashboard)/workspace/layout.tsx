@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { QueryDevtools } from "@/components/query-devtools";
@@ -9,6 +10,8 @@ import { WorkspaceList } from "@/features/workspace/components/workspace-list";
 import { orpc } from "@/lib/orpc";
 import { getQueryClient, HydrateClient } from "@/lib/query/hydration";
 import { getCurrentUser } from "@/server/session";
+
+export const metadata: Metadata = { title: { absolute: "Teamora" } };
 
 export default async function WorkspaceLayout({ children }: { children: ReactNode }) {
   const user = await getCurrentUser();

@@ -92,6 +92,13 @@ An `Attachment` row records who uploaded each file. Messages reference attachmen
 - Room tokens live in `lib/realtime/token.ts`. `REALTIME_SECRET` must match in the app and the Worker.
 - Event and command types are in `schemas/realtime.ts`, shared by the app, the client and the Worker.
 
+### Landing page
+
+- It lives in `features/marketing/` and claims only what the app does. No invented customers, quotes or numbers.
+- Screenshots in `public/screenshots/` show the real app with the demo content, in light and dark. Retake them when the interface changes noticeably.
+- `Screenshot` picks the image for the theme. The social image is `app/opengraph-image.png`.
+- The README explains the design decisions. Update it when one changes.
+
 ### TanStack Query
 
 Custom query client (`lib/query/client.ts`) uses oRPC's `StandardRPCJsonSerializer` for proper serialization of BigInt, Map, Set, etc. Server-side hydration uses the cached `getQueryClient` from `lib/query/hydration.tsx`.

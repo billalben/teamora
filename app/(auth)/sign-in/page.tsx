@@ -6,7 +6,7 @@ import { SignInForm } from "@/features/auth/components/sign-in-form";
 import { getSafeRedirect } from "@/lib/safe-redirect";
 import { getCurrentUser } from "@/server/session";
 
-export const metadata: Metadata = { title: "Sign in | Teamora" };
+export const metadata: Metadata = { title: "Sign in" };
 
 type SignInPageProps = {
   searchParams: Promise<{ redirect?: string | string[] }>;

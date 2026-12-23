@@ -7,7 +7,7 @@ import { SwitchAccountButton } from "@/features/auth/components/switch-account-b
 import { prisma } from "@/server/prisma";
 import { getCurrentUser } from "@/server/session";
 
-export const metadata: Metadata = { title: "Join a workspace | Teamora", robots: { index: false } };
+export const metadata: Metadata = { title: "Join a workspace", robots: { index: false } };
 
 type InvitePageProps = {
   params: Promise<{ invitationId: string }>;

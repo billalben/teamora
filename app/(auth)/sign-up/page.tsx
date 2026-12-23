@@ -6,7 +6,7 @@ import { SignUpForm } from "@/features/auth/components/sign-up-form";
 import { getSafeRedirect } from "@/lib/safe-redirect";
 import { getCurrentUser } from "@/server/session";
 
-export const metadata: Metadata = { title: "Create your account | Teamora" };
+export const metadata: Metadata = { title: "Create your account" };
 
 type SignUpPageProps = {
   searchParams: Promise<{ redirect?: string | string[] }>;

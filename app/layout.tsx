@@ -12,6 +12,7 @@ import { NextSSRPlugin } from "@uploadthing/react/next-ssr-plugin";
 import { extractRouterConfig } from "uploadthing/server";
 import { ourFileRouter } from "./api/uploadthing/core";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { env } from "@/lib/env";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -23,9 +24,16 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const TITLE = "Teamora: team chat that tells you what you missed";
+const DESCRIPTION =
+  "Realtime team chat with channels, threads, search and AI summaries that link to their sources. Try the demo in one click.";
+
 export const metadata: Metadata = {
-  title: "Teamora - AI-Powered B2B SaaS Platform",
-  description: "A B2B SaaS platform powered by AI to streamline your business operations.",
+  metadataBase: new URL(env.BETTER_AUTH_URL),
+  title: { default: TITLE, template: "%s | Teamora" },
+  description: DESCRIPTION,
+  openGraph: { type: "website", siteName: "Teamora", title: TITLE, description: DESCRIPTION },
+  twitter: { card: "summary_large_image" },
 };
 
 export default function RootLayout({
