@@ -1,6 +1,9 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "tags": ["-lintignore"],
-  "entry": ["components/ui/**/*.{ts,tsx}", "hooks/**/*.{ts,tsx}"],
+  "entry": ["components/ui/{avatar,command,kbd,scroll-area,tabs}.tsx"],
+  "ignoreIssues": {
+    "components/ui/**": ["exports", "types"]
+  },
   "ignoreDependencies": ["@prisma/client", "pg", "@types/pg"]
 }

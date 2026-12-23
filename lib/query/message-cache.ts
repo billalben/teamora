@@ -1,4 +1,4 @@
-import type { Reaction, RealtimeMessage } from "@/app/schemas/realtime";
+import type { Reaction, RealtimeMessage } from "@/schemas/realtime";
 import type { Message } from "@/lib/generated/prisma/client";
 import { InfiniteMessages, MessageListPage, messageListInfiniteKey, threadMessagesKey } from "@/lib/query/message-keys";
 import type { QueryClient } from "@tanstack/react-query";

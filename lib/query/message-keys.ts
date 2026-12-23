@@ -1,4 +1,4 @@
-import type { RealtimeMessage } from "@/app/schemas/realtime";
+import type { RealtimeMessage } from "@/schemas/realtime";
 import { orpc } from "@/lib/orpc";
 import type { InfiniteData } from "@tanstack/react-query";
 

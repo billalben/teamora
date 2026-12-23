@@ -3,10 +3,10 @@ import { cookies } from "next/headers";
 import { getQueryClient } from "@/lib/query/hydration";
 import { orpc } from "@/lib/orpc";
 import { CHAT_LAYOUT_COOKIE, parseChatLayoutState } from "@/lib/chat-layout";
-import { ChatLayoutProvider } from "@/providers/ChatLayoutProvider";
-import { WorkspaceRealtimeProvider } from "@/providers/WorkspaceRealtimeProvider";
+import { ChatLayoutProvider } from "@/features/workspace/providers/chat-layout-provider";
+import { WorkspaceRealtimeProvider } from "@/features/workspace/providers/workspace-realtime-provider";
 
-import { ChannelSidebar } from "./_components/ChannelSidebar";
+import { ChannelSidebar } from "@/features/channel/components/channel-sidebar";
 
 type ChannelListLayoutProps = {
   children: React.ReactNode;

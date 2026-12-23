@@ -1,14 +1,14 @@
-import { HeroHeader } from "@/app/(marketing)/_components/header";
-import { HeroSection } from "@/app/(marketing)/_components/hero-section";
-import { HeroBackground } from "@/app/(marketing)/_components/hero-background";
-import { ScreenshotSection } from "@/app/(marketing)/_components/screenshot-section";
-import { FeaturesSection } from "@/app/(marketing)/_components/features-section";
-import { AiSection } from "@/app/(marketing)/_components/ai-section";
-import { RealtimeSection } from "@/app/(marketing)/_components/realtime-section";
-import { HowItWorksSection } from "@/app/(marketing)/_components/how-it-works-section";
-import { FaqSection } from "@/app/(marketing)/_components/faq-section";
-import { CustomersSection } from "@/app/(marketing)/_components/customers-section";
-import { Footer } from "@/app/(marketing)/_components/footer";
+import { HeroHeader } from "@/features/marketing/components/header";
+import { HeroSection } from "@/features/marketing/components/hero-section";
+import { HeroBackground } from "@/features/marketing/components/hero-background";
+import { ScreenshotSection } from "@/features/marketing/components/screenshot-section";
+import { FeaturesSection } from "@/features/marketing/components/features-section";
+import { AiSection } from "@/features/marketing/components/ai-section";
+import { RealtimeSection } from "@/features/marketing/components/realtime-section";
+import { HowItWorksSection } from "@/features/marketing/components/how-it-works-section";
+import { FaqSection } from "@/features/marketing/components/faq-section";
+import { CustomersSection } from "@/features/marketing/components/customers-section";
+import { Footer } from "@/features/marketing/components/footer";
 
 export default function Home() {
   return (

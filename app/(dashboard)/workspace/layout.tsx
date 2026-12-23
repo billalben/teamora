@@ -1,8 +1,8 @@
 import React from "react";
 import { getKindeServerSession } from "@kinde-oss/kinde-auth-nextjs/server";
-import { WorkspaceList } from "./_components/WorkspaceList";
-import { CreateWorkspace } from "./_components/CreateWorkspace";
-import { UserNav } from "./_components/UserNav";
+import { WorkspaceList } from "@/features/workspace/components/workspace-list";
+import { CreateWorkspace } from "@/features/workspace/components/create-workspace";
+import { UserNav } from "@/features/workspace/components/user-nav";
 import { orpc } from "@/lib/orpc";
 import { getQueryClient, HydrateClient } from "@/lib/query/hydration";
 

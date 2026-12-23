@@ -1,10 +1,6 @@
-import { PresenceMessageSchema, RealtimeEventSchema, UserSchema } from "@/app/schemas/realtime";
+import { PresenceMessageSchema, RealtimeEventSchema, UserSchema } from "@/schemas/realtime";
 import { Connection, routePartykitRequest, Server } from "partyserver";
 import z from "zod";
-
-// type Env = {
-//     Chat: DurableObjectNamespace<Chat>;
-// }
 
 const ConnectionStateSchema = z
   .object({
@@ -79,10 +75,6 @@ export class Chat extends Server {
     } catch (error) {
       console.log("error processing message: ", error);
     }
-
-    // console.log("Message from", connection.id, ":", message);
-    // // Send the message to every other connection
-    // this.broadcast(message, [connection.id]);
   }
 
   updateUsers() {

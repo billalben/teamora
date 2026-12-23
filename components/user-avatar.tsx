@@ -3,7 +3,7 @@
 import Image from "next/image";
 import * as React from "react";
 
-import { getAvatar } from "@/lib/getAvatar";
+import { getAvatar } from "@/lib/get-avatar";
 import { cn } from "@/lib/utils";
 
 // Keep in sync with `images.remotePatterns` in next.config.ts.

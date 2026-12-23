@@ -1,6 +1,6 @@
 export const CHAT_LAYOUT_COOKIE = "teamora-chat-layout";
 
-export const CHANNEL_SIDEBAR_DEFAULT_WIDTH = 288; // 18rem
+const CHANNEL_SIDEBAR_DEFAULT_WIDTH = 288; // 18rem
 
 export type ChatLayoutState = {
   collapsed: boolean;
@@ -8,7 +8,7 @@ export type ChatLayoutState = {
   isMobile: boolean;
 };
 
-export const defaultChatLayoutState: ChatLayoutState = {
+const defaultChatLayoutState: ChatLayoutState = {
   collapsed: false,
   width: CHANNEL_SIDEBAR_DEFAULT_WIDTH,
   isMobile: false,

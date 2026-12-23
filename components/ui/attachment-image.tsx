@@ -33,6 +33,14 @@ export function AttachmentImage({ src, fileName, alt, className, width, height, 
   }
 
   return (
-    <Image src={src} alt={alt ?? "Attachment"} className={className} width={width} height={height} fill={fill} {...rest} />
+    <Image
+      src={src}
+      alt={alt ?? "Attachment"}
+      className={className}
+      width={width}
+      height={height}
+      fill={fill}
+      {...rest}
+    />
   );
 }

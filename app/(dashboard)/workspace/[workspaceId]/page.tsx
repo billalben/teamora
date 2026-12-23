@@ -2,8 +2,8 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { client } from "@/lib/orpc";
 import { AntennaIcon } from "lucide-react";
 import { redirect } from "next/navigation";
-import { ChannelsTrigger } from "./_components/ChannelsTrigger";
-import { CreateNewChannel } from "./_components/CreateNewChannel";
+import { ChannelsTrigger } from "@/features/channel/components/channels-trigger";
+import { CreateNewChannel } from "@/features/channel/components/create-new-channel";
 
 type WorkspaceIdPageProps = {
   params: Promise<{ workspaceId: string }>;

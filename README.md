@@ -127,10 +127,10 @@ Teamora is a single Next.js application that also owns a type-safe RPC layer, wi
 
 ### Request flow (oRPC)
 
-1. Every backend procedure is defined with `base` in `app/router/` and composed into a single router tree in `app/router/index.ts`.
+1. Every backend procedure is defined with `base` in `server/router/` and composed into a single router tree in `server/router/index.ts`.
 2. The tree is served over a catch-all handler at `app/rpc/[[...rest]]/route.ts` using oRPC's `RPCHandler`.
-3. Procedures are built from middleware chains: **authentication** (`app/middlewares/auth.ts`) → **workspace scoping** (`app/middlewares/workspace.ts`) → **Arcjet security** (`app/middlewares/arcjet/*`).
-4. The browser client (`lib/orpc.ts`) talks to `/rpc` and exposes TanStack Query utilities. During server rendering, a global `$client` (`lib/orpc.server.ts`) provides the same typed client, so components can fetch on both sides with identical types.
+3. Procedures are built from middleware chains: **authentication** (`server/middlewares/auth.ts`) → **workspace scoping** (`server/middlewares/workspace.ts`) → **Arcjet security** (`server/middlewares/security.ts`).
+4. The browser client (`lib/orpc.ts`) talks to `/rpc` and exposes TanStack Query utilities. During server rendering, a global `$client` (`server/orpc.ts`) provides the same typed client, so components can fetch on both sides with identical types.
 
 ### Realtime model
 
@@ -150,19 +150,22 @@ Teamora is a single Next.js application that also owns a type-safe RPC layer, wi
 
 ```
 teamora/
-├── app/
+├── app/                        # Routes, layouts and API handlers only
 │   ├── (marketing)/            # Public marketing site
 │   ├── (dashboard)/            # Authenticated app: workspace, channels, chat
 │   ├── api/uploadthing/        # UploadThing file router
-│   ├── middlewares/            # oRPC middleware: auth, workspace, arcjet/*
-│   ├── router/                 # oRPC procedures (workspace, channel, message, member, attachment, ai)
-│   ├── rpc/[[...rest]]/        # oRPC catch-all HTTP handler
-│   └── schemas/                # Shared Zod schemas
-├── components/                 # UI components (shadcn/ui + app components)
-├── hooks/                      # Reusable React hooks
-├── lib/                        # oRPC clients, Prisma, env, serializers, helpers
+│   └── rpc/[[...rest]]/        # oRPC catch-all HTTP handler
+├── features/                   # UI and client logic, grouped by feature
+│   └── ai, auth, channel, marketing, message, thread, workspace
+├── server/
+│   ├── router/                 # oRPC procedures
+│   ├── middlewares/            # Auth, workspace and Arcjet security
+│   └── services/               # Server-only domain logic
+├── schemas/                    # Zod schemas shared by client, server and worker
+├── components/                 # shadcn/ui and shared components
+├── hooks/                      # Shared React hooks
+├── lib/                        # oRPC client, env, query cache, rich text, helpers
 │   └── generated/prisma/       # Generated Prisma client
-├── providers/                  # React context providers
 ├── prisma/
 │   └── schema.prisma           # Data model
 ├── realtime/
@@ -248,19 +251,21 @@ Environment variables are validated at startup with `@t3-oss/env-nextjs` and Zod
 
 ## Available scripts
 
-| Command                | Description                                               |
-| ---------------------- | --------------------------------------------------------- |
-| `pnpm dev`             | Start the development server with Turbopack               |
-| `pnpm build`           | Production build (also runs TypeScript checks)            |
-| `pnpm start`           | Start the production server                               |
-| `pnpm lint`            | Run ESLint                                                |
-| `pnpm format`          | Format all files with Prettier                            |
-| `pnpm knip`            | Detect dead code and unused dependencies                  |
-| `pnpm knip:md`         | Write Knip output to `knip-report.md`                     |
-| `pnpm wrangler:dev`    | Run the realtime Cloudflare Worker locally                |
-| `pnpm wrangler:types`  | Generate Worker runtime types after configuration changes |
-| `pnpm wrangler:deploy` | Deploy the realtime Worker to Cloudflare                  |
-| `pnpm wrangler:tail`   | Stream live logs from the deployed Worker                 |
+| Command                       | Description                                               |
+| ----------------------------- | --------------------------------------------------------- |
+| `pnpm dev`                    | Start the development server with Turbopack               |
+| `pnpm build`                  | Production build (also runs TypeScript checks)            |
+| `pnpm start`                  | Start the production server                               |
+| `pnpm lint`                   | Run ESLint                                                |
+| `pnpm format`                 | Format all files with Prettier                            |
+| `pnpm typecheck`              | Generate route types and typecheck                        |
+| `pnpm db:up` / `pnpm db:down` | Start or stop local Postgres (Docker)                     |
+| `pnpm knip`                   | Detect dead code and unused dependencies                  |
+| `pnpm knip:md`                | Write Knip output to `knip-report.md`                     |
+| `pnpm wrangler:dev`           | Run the realtime Cloudflare Worker locally                |
+| `pnpm wrangler:types`         | Generate Worker runtime types after configuration changes |
+| `pnpm wrangler:deploy`        | Deploy the realtime Worker to Cloudflare                  |
+| `pnpm wrangler:tail`          | Stream live logs from the deployed Worker                 |
 
 > TypeScript is validated during `pnpm build`. For a standalone type check, run `npx tsc --noEmit`.
 
@@ -334,7 +339,7 @@ Security is enforced in depth rather than at a single gateway.
 - **Authenticated routes** — Kinde wraps the app; only `/` and `/api/uploadthing` are public. The dashboard route group requires a session.
 - **Workspace scoping** — the workspace middleware resolves the active organization, and every data query is filtered by it so procedures can never read or mutate another workspace's data.
 - **Tiered rate limiting** — Arcjet sliding-window rules are applied per operation class: reads (180/min), writes (40/min), heavy writes (2/min), and AI generation (3/min). Sensitive-info detection runs on write and AI paths.
-- **Input validation** — every procedure validates input with Zod schemas in `app/schemas/`.
+- **Input validation** — every procedure validates input with Zod schemas in `schemas/`.
 - **Safe deletion** — soft deletes are redacted before leaving the server, so deleted content is never recoverable by other members.
 
 ---
@@ -342,7 +347,7 @@ Security is enforced in depth rather than at a single gateway.
 ## Engineering highlights
 
 - **Type-safe API end to end** — oRPC procedures are inferred on the client, so requests, responses, and errors share a single source of truth without hand-written types or code generation.
-- **One client for server and browser** — the same router client powers SSR prefetching (`lib/orpc.server.ts`) and browser queries (`lib/orpc.ts`), rendered through TanStack Query.
+- **One client for server and browser** — the same router client powers SSR prefetching (`server/orpc.ts`) and browser queries (`lib/orpc.ts`), rendered through TanStack Query.
 - **Custom serialization** — a query client using oRPC's `StandardRPCJsonSerializer` correctly transports `BigInt`, `Map`, `Set`, and other values that JSON would otherwise lose.
 - **Streaming AI over RPC** — AI responses are returned as oRPC event iterators and streamed to the UI as they are generated, rather than waiting for a full completion.
 - **Edge realtime** — presence and message events are handled by a single Cloudflare Durable Object per room with connection hibernation, avoiding polling and server fan-out.
