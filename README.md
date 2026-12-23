@@ -53,10 +53,13 @@ It is designed for small product and engineering teams who want a focused, fast 
 
 - **Channels** — organize conversations by team, project, or topic so context never gets lost.
 - **Threads & replies** — keep side discussions out of the main channel and follow them through to resolution.
-- **Rich composer** — write with formatting, lists, and syntax-highlighted code blocks, powered by a Tiptap editor.
+- **Rich composer** — write with formatting, lists, and syntax-highlighted code blocks, powered by a Tiptap editor. Enter sends, Shift+Enter adds a line, images can be pasted or dropped in, and each conversation keeps its own draft.
+- **Nothing gets lost** — a message that fails to send stays in the list, ready to retry, edit or discard.
+- **Links to messages** — copy a link to any message or reply. The open thread is part of the URL, so refresh and Back work.
+- **Keyboard friendly** — the arrow keys move between messages, and Tab reaches each one's actions.
 - **Reactions** — react with emoji for quick, low-noise feedback.
 - **Image sharing** — attach screenshots and images and view them full size in a lightbox.
-- **Soft-delete & restore** — deleting a message hides it as a tombstone; the author can restore it, and anyone else can never read the original body.
+- **Soft-delete & restore** — deleting a message hides it as a tombstone; the author can restore its text, and anyone else can never read the original body.
 
 ### Realtime
 

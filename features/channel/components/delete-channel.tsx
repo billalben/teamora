@@ -10,7 +10,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
@@ -22,15 +21,11 @@ import { toast } from "sonner";
 type DeleteChannelProps = {
   channelId: string;
   channelName: string;
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  trigger?: React.ReactElement;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 };
 
-export function DeleteChannel({ channelId, channelName, open: openProp, onOpenChange, trigger }: DeleteChannelProps) {
-  const [internalOpen, setInternalOpen] = useState(false);
-  const isControlled = openProp !== undefined;
-  const open = isControlled ? openProp : internalOpen;
+export function DeleteChannel({ channelId, channelName, open, onOpenChange }: DeleteChannelProps) {
   const [confirmation, setConfirmation] = useState("");
   const router = useRouter();
   const params = useParams<{ workspaceId: string }>();
@@ -42,7 +37,7 @@ export function DeleteChannel({ channelId, channelName, open: openProp, onOpenCh
     orpc.channel.delete.mutationOptions({
       onSuccess: () => {
         toast.success(`Channel ${channelName} deleted`);
-        setOpen(false);
+        onOpenChange(false);
         setConfirmation("");
 
         void queryClient.invalidateQueries({ queryKey: orpc.channel.list.key() });
@@ -54,14 +49,6 @@ export function DeleteChannel({ channelId, channelName, open: openProp, onOpenCh
     })
   );
 
-  const setOpen = (next: boolean) => {
-    if (!isControlled) {
-      setInternalOpen(next);
-    }
-
-    onOpenChange?.(next);
-  };
-
   const handleOpenChange = (next: boolean) => {
     if (!next && deleteMutation.isPending) {
       return;
@@ -71,13 +58,11 @@ export function DeleteChannel({ channelId, channelName, open: openProp, onOpenCh
       setConfirmation("");
     }
 
-    setOpen(next);
+    onOpenChange(next);
   };
 
   return (
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
-      {trigger && <AlertDialogTrigger render={trigger} />}
-
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Delete #{channelName}?</AlertDialogTitle>

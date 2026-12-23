@@ -37,7 +37,7 @@ it("never sends deleted content, and doesn't count undo as an edit", async () =>
 
   await as(member).message.delete({ messageId: message.id });
   const { items } = await as(owner).message.list({ channelId });
-  expect(items[0]).toMatchObject({ id: message.id, content: null });
+  expect(items[0]).toMatchObject({ id: message.id, content: null, canRestore: true });
 
   const restored = await as(member).message.restore({ messageId: message.id });
   expect(restored).toMatchObject({ content: text("Hello"), deletedAt: null, editedAt: null });
@@ -86,6 +86,15 @@ describe("attachments", () => {
 
     expect(vi.mocked(utapi.deleteFiles).mock.calls).toEqual([[[first.key]], [[second.key]]]);
     expect(await prisma.attachment.count({ where: { uploaderId: member.id } })).toBe(0);
+  });
+
+  it("leave nothing to restore when there was no text", async () => {
+    const { channelId, member } = world;
+    const { id: attachmentId } = await createAttachment(member);
+    const sent = await as(member).message.create({ channelId, content, attachmentId });
+
+    await expect(as(member).message.delete({ messageId: sent.id })).resolves.toMatchObject({ canRestore: false });
+    await expectError(as(member).message.restore({ messageId: sent.id }), "BAD_REQUEST");
   });
 
   it("are deleted with their channel", async () => {

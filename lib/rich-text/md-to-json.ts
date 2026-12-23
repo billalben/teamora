@@ -1,6 +1,6 @@
 import MarkdownIt from "markdown-it";
 import DOMPurify from "dompurify";
-import { editorExtensions } from "@/lib/rich-text/extensions";
+import { baseExtensions } from "@/lib/rich-text/extensions";
 import { generateJSON } from "@tiptap/react";
 
 const md = new MarkdownIt({
@@ -14,5 +14,5 @@ export function markdownToJson(markdown: string) {
 
   const cleanHtml = DOMPurify.sanitize(html, { USE_PROFILES: { html: true } });
 
-  return generateJSON(cleanHtml, editorExtensions);
+  return generateJSON(cleanHtml, baseExtensions);
 }

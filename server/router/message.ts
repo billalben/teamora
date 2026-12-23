@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { channelRoom } from "@/lib/realtime/rooms";
+import { isRichTextEmpty } from "@/lib/rich-text/is-empty";
 import {
   createMessageSchema,
   isMessageEmpty,
@@ -211,6 +212,10 @@ export const restoreMessage = writeBase
 
     if (message.authorId !== context.user.id) {
       throw errors.FORBIDDEN({ message: "You can only restore your own messages." });
+    }
+
+    if (isRichTextEmpty(message.content as RichText)) {
+      throw errors.BAD_REQUEST({ message: "This message only had an image, which can't be restored." });
     }
 
     const row = await prisma.message.update({

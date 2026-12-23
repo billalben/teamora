@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { channelNameSchema, transformChannelName, type ChannelNameSchemaType } from "@/schemas/channel";
@@ -13,7 +12,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { orpc } from "@/lib/orpc";
@@ -23,29 +21,24 @@ import { toast } from "sonner";
 type EditChannelProps = {
   channelId: string;
   channelName: string;
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  trigger?: React.ReactElement;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 };
 
-export function EditChannel({ channelId, channelName, open: openProp, onOpenChange, trigger }: EditChannelProps) {
-  const [internalOpen, setInternalOpen] = useState(false);
-  const isControlled = openProp !== undefined;
-  const open = isControlled ? openProp : internalOpen;
+export function EditChannel({ channelId, channelName, open, onOpenChange }: EditChannelProps) {
   const queryClient = useQueryClient();
 
   const form = useForm<ChannelNameSchemaType>({
     resolver: zodResolver(channelNameSchema),
-    defaultValues: { name: channelName },
+    values: { name: channelName },
   });
 
   const updateMutation = useMutation(
     orpc.channel.update.mutationOptions({
-      onSuccess: (channel) => {
-        toast.success(`Channel renamed to ${channel.name}`);
+      onSuccess: () => {
         queryClient.invalidateQueries({ queryKey: orpc.channel.list.key() });
         queryClient.invalidateQueries({ queryKey: orpc.channel.get.key({ input: { channelId } }) });
-        setOpen(false);
+        onOpenChange(false);
       },
       onError: (error) => {
         toast.error(error.message);
@@ -53,24 +46,16 @@ export function EditChannel({ channelId, channelName, open: openProp, onOpenChan
     })
   );
 
-  const setOpen = (next: boolean) => {
-    if (!isControlled) {
-      setInternalOpen(next);
-    }
-
-    onOpenChange?.(next);
-  };
-
   const handleOpenChange = (next: boolean) => {
     if (!next && updateMutation.isPending) {
       return;
     }
 
-    if (next) {
-      form.reset({ name: channelName });
+    if (!next) {
+      form.reset();
     }
 
-    setOpen(next);
+    onOpenChange(next);
   };
 
   const onSubmit = (values: ChannelNameSchemaType) => {
@@ -79,8 +64,6 @@ export function EditChannel({ channelId, channelName, open: openProp, onOpenChan
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      {trigger && <DialogTrigger render={trigger} />}
-
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Rename channel</DialogTitle>

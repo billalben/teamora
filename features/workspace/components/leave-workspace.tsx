@@ -50,11 +50,7 @@ export function LeaveWorkspace({ workspaceId, name, open, onOpenChange }: LeaveW
 
         <AlertDialogFooter>
           <AlertDialogCancel disabled={isBusy}>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            disabled={isBusy}
-            onClick={() => leave.mutate({ workspaceId })}
-            className="bg-destructive text-white hover:bg-destructive/90"
-          >
+          <AlertDialogAction disabled={isBusy} onClick={() => leave.mutate({ workspaceId })} variant="destructive">
             {isBusy ? "Leaving…" : "Leave workspace"}
           </AlertDialogAction>
         </AlertDialogFooter>

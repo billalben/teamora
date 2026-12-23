@@ -39,8 +39,6 @@ export function CreateNewChannel({ idPrefix = "create-channel" }: { idPrefix?: s
   const createChannelMutation = useMutation(
     orpc.channel.create.mutationOptions({
       onSuccess: (newChannel) => {
-        toast.success(`Channel ${newChannel.name} created successfully`);
-
         queryClient.invalidateQueries({
           queryKey: orpc.channel.list.key(),
         });

@@ -1,10 +1,10 @@
+import { Loader2Icon } from "lucide-react";
+
 export default function Loading() {
   return (
-    <div className="flex h-screen items-center justify-center">
-      <div className="text-center">
-        <div className="mb-4 h-8 w-8 animate-spin rounded-full border-4 border-gray-300 border-t-blue-600 mx-auto" />
-        <p className="text-sm text-muted-foreground">Loading workspace...</p>
-      </div>
+    <div role="status" className="grid h-dvh place-content-center justify-items-center gap-3 text-muted-foreground">
+      <Loader2Icon aria-hidden className="size-6 animate-spin text-primary" />
+      <p className="text-sm">Loading workspace…</p>
     </div>
   );
 }

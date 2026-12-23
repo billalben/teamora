@@ -7,22 +7,22 @@ import { useQuery } from "@tanstack/react-query";
 
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { useChatLayout } from "@/features/workspace/providers/chat-layout-provider";
-import { Button } from "@/components/ui/button";
+import { LoadError } from "@/components/load-error";
 import { orpc } from "@/lib/orpc";
 import { isDefinedError } from "@orpc/client";
 import { useChannelRealtime } from "@/features/channel/hooks/use-channel-realtime";
-import { ThreadProvider, useThread } from "@/features/thread/providers/thread-provider";
+import { useThread } from "@/features/thread/hooks/use-thread";
 
 import { ChannelHeader } from "@/features/channel/components/channel-header";
 import { MessageComposer } from "@/features/message/components/message-composer";
 import { MessagesList } from "@/features/message/components/messages-list";
 import { ThreadSheet } from "@/features/thread/components/thread-sheet";
-import { ThreadSidebar } from "@/features/thread/components/thread-sidebar";
+import { ThreadPanel } from "@/features/thread/components/thread-panel";
 
 const THREAD_WIDTH_KEY = "teamora:chat:thread-width";
 
 function ChannelPageMain({ channelId }: { channelId: string }) {
-  const { isThreadOpen } = useThread();
+  const isThreadOpen = useThread().threadId !== null;
   const { isMobile } = useChatLayout();
   const threadPanelRef = usePanelRef();
   const router = useRouter();
@@ -75,26 +75,19 @@ function ChannelPageMain({ channelId }: { channelId: string }) {
   if (isUnavailable) return null;
 
   if (error && !data) {
-    return (
-      <div className="grid h-full place-content-center justify-items-center gap-3 text-sm text-muted-foreground">
-        <p>We couldn&apos;t load this channel.</p>
-        <Button variant="outline" size="sm" onClick={() => refetch()}>
-          Try again
-        </Button>
-      </div>
-    );
+    return <LoadError message="We couldn't load this channel." onRetry={() => refetch()} />;
   }
 
   const chatColumn = (
     <div className="flex h-full min-h-0 flex-col">
-      <ChannelHeader channelId={channelId} channelName={data?.name} isAdmin={data?.isAdmin} isMember={data?.isMember} />
+      <ChannelHeader channelId={channelId} channel={data} />
 
-      <div className="my-2 mb-4 flex-1 overflow-hidden">
-        <MessagesList />
+      <div className="min-h-0 flex-1">
+        <MessagesList channelId={channelId} />
       </div>
 
-      <div className="border-t bg-background p-4">
-        <MessageComposer channelId={channelId} />
+      <div className="px-4 pt-1 pb-4">
+        <MessageComposer channelId={channelId} label={data ? `Message #${data.name}` : "Message"} />
       </div>
     </div>
   );
@@ -127,7 +120,7 @@ function ChannelPageMain({ channelId }: { channelId: string }) {
         onResize={handleThreadResize}
         className="min-h-0 overflow-hidden"
       >
-        <div className="h-full min-h-0 w-full">{isThreadOpen && <ThreadSidebar />}</div>
+        {isThreadOpen && <ThreadPanel />}
       </ResizablePanel>
     </ResizablePanelGroup>
   );
@@ -136,9 +129,5 @@ function ChannelPageMain({ channelId }: { channelId: string }) {
 export function ChannelView({ channelId }: { channelId: string }) {
   useChannelRealtime(channelId);
 
-  return (
-    <ThreadProvider>
-      <ChannelPageMain channelId={channelId} />
-    </ThreadProvider>
-  );
+  return <ChannelPageMain channelId={channelId} />;
 }

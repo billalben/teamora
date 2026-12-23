@@ -2,7 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { SparkleIcon, SparklesIcon } from "lucide-react";
+import { SparklesIcon } from "lucide-react";
 import { useChat } from "@ai-sdk/react";
 import { eventIteratorToStream } from "@orpc/client";
 import { client } from "@/lib/orpc";
@@ -61,22 +61,20 @@ export function SummarizeThread({ messageId }: SummarizeThreadProps) {
     <Popover open={openPopover} onOpenChange={handleOpenPopover}>
       <PopoverTrigger
         render={
-          <Button type="button" size="sm" className="">
-            <span className="flex items-center gap-1">
-              <SparkleIcon className="size-3.5" />
-              <span className="text-xs font-medium">Summarize</span>
-            </span>
+          <Button type="button" size="sm" variant="ghost">
+            <SparklesIcon className="text-primary" />
+            Summarize
           </Button>
         }
       />
 
-      <PopoverContent className="w-100 p-0" align="end">
+      <PopoverContent className="w-100 max-w-[calc(100vw-2rem)] p-0" align="end">
         <div>
           <div className="flex items-center justify-between gap-2 px-4 py-3 border-b">
-            <Button className="flex items-center gap-1">
-              <SparklesIcon />
-              <span className="text-sm font-medium">Ai summary (preview)</span>
-            </Button>
+            <p className="flex items-center gap-2 text-sm font-medium">
+              <SparklesIcon className="size-4 text-primary" />
+              AI summary
+            </p>
 
             {status === "streaming" && (
               <Button type="button" variant="outline" size="sm" onClick={stop}>
@@ -88,7 +86,7 @@ export function SummarizeThread({ messageId }: SummarizeThreadProps) {
           <div className="px-4 py-3 max-h-80 overflow-y-auto">
             {error ? (
               <div>
-                <div className="text-red-500">{error.message}</div>
+                <div className="mb-2 text-sm text-destructive">{error.message}</div>
                 <Button
                   type="button"
                   size="sm"

@@ -1,27 +1,24 @@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { useThread } from "@/features/thread/providers/thread-provider";
-
-import { ThreadSidebarContent } from "./thread-sidebar-content";
+import { useThread } from "@/features/thread/hooks/use-thread";
+import { ThreadPanel } from "./thread-panel";
 
 export function ThreadSheet() {
-  const { isThreadOpen, closeThread } = useThread();
+  const { threadId, closeThread } = useThread();
 
   return (
     <Sheet
-      open={isThreadOpen}
+      open={threadId !== null}
       onOpenChange={(open) => {
         if (!open) closeThread();
       }}
     >
-      <SheetContent side="right" showCloseButton={false} className="w-full gap-0 p-0 sm:max-w-md">
+      <SheetContent side="right" showCloseButton={false} className="gap-0 p-0 data-[side=right]:w-full sm:max-w-md">
         <SheetHeader className="sr-only">
           <SheetTitle>Thread</SheetTitle>
           <SheetDescription>Replies to the selected message.</SheetDescription>
         </SheetHeader>
 
-        <div className="h-full min-h-0 w-full">
-          <ThreadSidebarContent />
-        </div>
+        <ThreadPanel />
       </SheetContent>
     </Sheet>
   );

@@ -1,63 +1,43 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useMemo } from "react";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
 import { useCurrentUser } from "@/features/auth/providers/current-user-provider";
 import { groupReactions } from "@/features/message/lib/group-reactions";
-import { orpc } from "@/lib/orpc";
-import { snapshotMessages, toggleReaction, updateMessage } from "@/lib/query/message-cache";
 import { cn } from "@/lib/utils";
-import type { Message } from "@/schemas/message";
+import type { Reaction } from "@/schemas/message";
 import { EmojiReaction } from "./emoji-reaction";
 
-export function ReactionsBar({ message }: { message: Message }) {
-  const queryClient = useQueryClient();
+type ReactionsBarProps = {
+  reactions: Reaction[];
+  onToggle: (emoji: string) => void;
+};
+
+export function ReactionsBar({ reactions, onToggle }: ReactionsBarProps) {
   const { id: userId } = useCurrentUser();
-  const groups = useMemo(() => groupReactions(message.reactions, userId), [message.reactions, userId]);
 
-  const toggleMutation = useMutation(
-    orpc.message.reaction.toggle.mutationOptions({
-      onMutate: async ({ emoji }) => {
-        const rollback = await snapshotMessages(queryClient, message);
-
-        updateMessage(queryClient, message, (current) => ({
-          ...current,
-          reactions: toggleReaction(current.reactions, emoji, userId),
-        }));
-
-        return { rollback };
-      },
-      onError: (_error, _variables, context) => {
-        context?.rollback();
-        toast.error("Failed to update reaction");
-      },
-      onSuccess: ({ reactions }) => {
-        updateMessage(queryClient, message, (current) => ({ ...current, reactions }));
-      },
-    })
-  );
-
-  const toggle = (emoji: string) => toggleMutation.mutate({ messageId: message.id, emoji });
+  if (reactions.length === 0) return null;
 
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1">
-      {groups.map(({ emoji, count, reactedByMe }) => (
-        <Button
+      {groupReactions(reactions, userId).map(({ emoji, count, reactedByMe }) => (
+        <button
           key={emoji}
-          variant="ghost"
           type="button"
           aria-pressed={reactedByMe}
-          className={cn("flex items-center gap-2 text-xs", reactedByMe && "border border-primary/20 bg-primary/10")}
-          onClick={() => toggle(emoji)}
+          aria-label={`${emoji} ${count} ${count === 1 ? "reaction" : "reactions"}`}
+          onClick={() => onToggle(emoji)}
+          className={cn(
+            "inline-flex h-7 items-center gap-1.5 rounded-full border px-2 text-xs tabular-nums transition-colors outline-none hover:border-foreground/30 focus-visible:ring-2 focus-visible:ring-ring",
+            reactedByMe ? "border-primary/40 bg-primary/10 font-medium" : "bg-muted text-muted-foreground"
+          )}
         >
-          <span className="text-sm">{emoji}</span>
-          <span className="text-sm">{count}</span>
-        </Button>
+          <span aria-hidden className="text-sm">
+            {emoji}
+          </span>
+          <span aria-hidden>{count}</span>
+        </button>
       ))}
 
-      <EmojiReaction onSelectEmoji={toggle} />
+      <EmojiReaction onSelectEmoji={onToggle} />
     </div>
   );
 }

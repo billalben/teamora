@@ -51,6 +51,7 @@ export async function getAccessibleMessage(userId: string, messageId: string) {
       channelId: true,
       threadId: true,
       authorId: true,
+      content: true,
       deletedAt: true,
       attachment: { select: { key: true } },
     },

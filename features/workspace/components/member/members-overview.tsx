@@ -148,7 +148,7 @@ export function MembersOverview() {
             <AlertDialogAction
               onClick={() => memberToRemove && removeMutation.mutate({ workspaceId, userId: memberToRemove.id })}
               disabled={removeMutation.isPending}
-              className="bg-destructive text-white hover:bg-destructive/90"
+              variant="destructive"
             >
               {removeMutation.isPending ? "Removing…" : "Remove member"}
             </AlertDialogAction>

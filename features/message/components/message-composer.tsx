@@ -1,86 +1,137 @@
 "use client";
 
-import { ImageIcon, SendIcon } from "lucide-react";
-import { useState } from "react";
-import { Button } from "@/components/ui/button";
-import { RichTextEditor } from "@/features/message/components/rich-text-editor/editor";
-import { ImageUploadModal } from "@/features/message/components/rich-text-editor/image-upload-modal";
-import { useAttachmentUpload } from "@/features/message/hooks/use-attachment-upload";
+import { ImageIcon, SendHorizontalIcon } from "lucide-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { toast } from "sonner";
+import { IconButton } from "@/components/icon-button";
+import { useCurrentUser } from "@/features/auth/providers/current-user-provider";
+import { RichTextEditor, type RichTextEditorHandle } from "@/features/message/components/rich-text-editor/editor";
+import { useImageUpload } from "@/features/message/hooks/use-image-upload";
 import { useSendMessage } from "@/features/message/hooks/use-send-message";
-import { EMPTY_RICH_TEXT, isMessageEmpty } from "@/schemas/message";
+import {
+  type Draft,
+  draftKey,
+  EMPTY_DRAFT,
+  loadDraft,
+  mergeDrafts,
+  onReturnToComposer,
+  saveDraft,
+} from "@/features/message/lib/drafts";
+import { useIsHydrated } from "@/hooks/use-is-hydrated";
+import { orpc } from "@/lib/orpc";
+import { isMessageEmpty } from "@/schemas/message";
 import { AttachmentChip } from "./attachment-chip";
 
 type MessageComposerProps = {
   channelId: string;
   /** Set to reply in a thread. */
   threadId?: string;
+  label: string;
 };
 
-export function MessageComposer({ channelId, threadId }: MessageComposerProps) {
-  const [content, setContent] = useState(EMPTY_RICH_TEXT);
-  // The editor owns its document, so a new key is what clears it.
-  const [editorKey, setEditorKey] = useState(0);
-  const upload = useAttachmentUpload();
+export function MessageComposer(props: MessageComposerProps) {
+  const { id: userId } = useCurrentUser();
+  const isHydrated = useIsHydrated();
+  const key = draftKey({ userId, ...props });
 
-  const attachment = upload.stagedAttachment;
+  // Drafts are stored in the browser, so the server can only hold the space.
+  if (!isHydrated) return <div className="h-21 rounded-lg border border-input bg-card" />;
 
-  const sendMessage = useSendMessage({
-    imageUrl: attachment?.url,
-    onSent: () => {
-      setContent(EMPTY_RICH_TEXT);
-      setEditorKey((key) => key + 1);
-      upload.clearStagedAttachment();
-    },
-  });
+  return <Composer key={key} storageKey={key} {...props} />;
+}
+
+function Composer({ storageKey, channelId, threadId, label }: MessageComposerProps & { storageKey: string }) {
+  const editorRef = useRef<RichTextEditorHandle>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [draft, setDraft] = useState(() => loadDraft(storageKey));
+  const { send } = useSendMessage({ channelId, threadId: threadId ?? null });
+  const { uploadImage, preview } = useImageUpload((attachment) => setDraft((current) => ({ ...current, attachment })));
+
+  const { content, attachment } = draft;
+  const canSend = !preview && !isMessageEmpty({ content, hasImage: !!attachment });
+
+  useEffect(() => saveDraft(storageKey, draft), [storageKey, draft]);
+
+  const replaceDraft = (next: Draft) => {
+    setDraft(next);
+    editorRef.current?.replaceContent(next.content);
+  };
+
+  const restoreDraft = useEffectEvent((failed: Draft) => replaceDraft(mergeDrafts(failed, draft)));
+
+  useEffect(() => onReturnToComposer(storageKey, (failed) => restoreDraft(failed)), [storageKey]);
+
+  const handleSubmit = () => {
+    if (!canSend) return;
+
+    send(draft);
+    replaceDraft(EMPTY_DRAFT);
+  };
+
+  const handleImage = (image: File) => {
+    if (attachment || preview) {
+      toast.error("You can attach one image per message.");
+      return;
+    }
+
+    void uploadImage(image);
+  };
+
+  const removeAttachment = () => {
+    if (!attachment) return;
+
+    setDraft({ ...draft, attachment: null });
+    // Nothing for the user to do if this fails: the image is already out of the message.
+    void orpc.attachment.deleteUpload.call({ attachmentId: attachment.id }).catch(() => {});
+  };
 
   return (
-    <>
-      <RichTextEditor
-        key={editorKey}
-        value={content}
-        onChange={setContent}
-        sendButton={
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => sendMessage.mutate({ content, channelId, threadId, attachmentId: attachment?.id })}
-            disabled={sendMessage.isPending || isMessageEmpty({ content, hasImage: !!attachment })}
+    <RichTextEditor
+      ref={editorRef}
+      initialContent={content}
+      onChange={(next) => setDraft((current) => ({ ...current, content: next }))}
+      onSubmit={handleSubmit}
+      onImage={handleImage}
+      label={label}
+      attachment={
+        preview ? (
+          <AttachmentChip url={preview.url} fileName={preview.name} />
+        ) : (
+          attachment && <AttachmentChip url={attachment.url} fileName={attachment.name} onRemove={removeAttachment} />
+        )
+      }
+      leadingAction={
+        <>
+          <IconButton
+            label="Attach an image"
+            size="icon-sm"
+            className="text-muted-foreground"
+            disabled={!!attachment || !!preview}
+            onClick={() => fileInputRef.current?.click()}
           >
-            <SendIcon className="size-4 mr-1" />
-            Send
-          </Button>
-        }
-        footerLeft={
-          attachment ? (
-            <AttachmentChip
-              url={attachment.url}
-              fileName={attachment.name}
-              onRemoveImage={upload.removeStagedAttachment}
-              isRemoving={upload.isRemovingAttachment}
-            />
-          ) : (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={sendMessage.isPending}
-              onClick={() => upload.handleModal(true)}
-            >
-              <ImageIcon className="size-4 mr-1" />
-              Attach
-            </Button>
-          )
-        }
-      />
+            <ImageIcon />
+          </IconButton>
 
-      <ImageUploadModal
-        isOpen={upload.isOpen}
-        handleModal={upload.handleModal}
-        onUploadComplete={upload.onUploadComplete}
-        isUploading={upload.isUploading}
-        handleStartUpload={upload.handleUploadStart}
-        handleUploadError={upload.handleUploadError}
-      />
-    </>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(event) => {
+              const image = event.target.files?.[0];
+
+              if (image) handleImage(image);
+              // Lets the same file be picked again.
+              event.target.value = "";
+            }}
+          />
+        </>
+      }
+      actions={
+        <IconButton label="Send message" variant="default" disabled={!canSend} onClick={handleSubmit}>
+          <SendHorizontalIcon />
+        </IconButton>
+      }
+    />
   );
 }

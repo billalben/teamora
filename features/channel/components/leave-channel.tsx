@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
   AlertDialog,
@@ -11,7 +10,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { orpc } from "@/lib/orpc";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -20,15 +18,11 @@ import { toast } from "sonner";
 type LeaveChannelProps = {
   channelId: string;
   channelName: string;
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  trigger?: React.ReactElement;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 };
 
-export function LeaveChannel({ channelId, channelName, open: openProp, onOpenChange, trigger }: LeaveChannelProps) {
-  const [internalOpen, setInternalOpen] = useState(false);
-  const isControlled = openProp !== undefined;
-  const open = isControlled ? openProp : internalOpen;
+export function LeaveChannel({ channelId, channelName, open, onOpenChange }: LeaveChannelProps) {
   const router = useRouter();
   const params = useParams<{ workspaceId: string }>();
   const queryClient = useQueryClient();
@@ -37,7 +31,7 @@ export function LeaveChannel({ channelId, channelName, open: openProp, onOpenCha
     orpc.channel.leave.mutationOptions({
       onSuccess: () => {
         toast.success(`You left #${channelName}`);
-        setOpen(false);
+        onOpenChange(false);
 
         void queryClient.invalidateQueries({ queryKey: orpc.channel.list.key() });
         router.push(`/workspace/${params.workspaceId}`);
@@ -48,26 +42,16 @@ export function LeaveChannel({ channelId, channelName, open: openProp, onOpenCha
     })
   );
 
-  const setOpen = (next: boolean) => {
-    if (!isControlled) {
-      setInternalOpen(next);
-    }
-
-    onOpenChange?.(next);
-  };
-
   const handleOpenChange = (next: boolean) => {
     if (!next && leaveMutation.isPending) {
       return;
     }
 
-    setOpen(next);
+    onOpenChange(next);
   };
 
   return (
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
-      {trigger && <AlertDialogTrigger render={trigger} />}
-
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Leave #{channelName}?</AlertDialogTitle>
@@ -81,7 +65,7 @@ export function LeaveChannel({ channelId, channelName, open: openProp, onOpenCha
           <AlertDialogAction
             disabled={leaveMutation.isPending}
             onClick={() => leaveMutation.mutate({ channelId })}
-            className="bg-destructive text-white hover:bg-destructive/90"
+            variant="destructive"
           >
             {leaveMutation.isPending ? "Leaving..." : "Leave channel"}
           </AlertDialogAction>

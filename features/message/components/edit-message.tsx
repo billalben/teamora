@@ -1,13 +1,12 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2Icon } from "lucide-react";
 import { useState } from "react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { RichTextEditor } from "@/features/message/components/rich-text-editor/editor";
+import { useOptimisticMessage } from "@/features/message/hooks/use-optimistic-message";
 import { orpc } from "@/lib/orpc";
-import { setMessage, snapshotMessages, updateMessage } from "@/lib/query/message-cache";
+import { trimRichText } from "@/lib/rich-text/trim";
 import { EMPTY_RICH_TEXT, isMessageEmpty, type Message } from "@/schemas/message";
 import { AttachmentChip } from "./attachment-chip";
 
@@ -17,49 +16,43 @@ type EditMessageProps = {
 };
 
 export function EditMessage({ message, onClose }: EditMessageProps) {
-  const queryClient = useQueryClient();
   const [content, setContent] = useState(message.content ?? EMPTY_RICH_TEXT);
   const [imageUrl, setImageUrl] = useState(message.imageUrl);
 
-  const updateMutation = useMutation(
-    orpc.message.update.mutationOptions({
-      onMutate: async () => {
-        const rollback = await snapshotMessages(queryClient, message);
+  // Stays open until saved, so nothing typed is lost if saving fails.
+  const { mutate: save, isPending } = useOptimisticMessage<void, Message>(message, {
+    mutationFn: () =>
+      orpc.message.update.call({ messageId: message.id, content: trimRichText(content), removeImage: !imageUrl }),
+    apply: (current) => ({ ...current, content: trimRichText(content), imageUrl, editedAt: new Date() }),
+    settle: (_current, updated) => updated,
+    onSuccess: onClose,
+  });
 
-        updateMessage(queryClient, message, (current) => ({ ...current, content, imageUrl, editedAt: new Date() }));
+  const canSave = !isPending && !isMessageEmpty({ content, hasImage: !!imageUrl });
 
-        return { rollback };
-      },
-      onError: (error, _variables, context) => {
-        context?.rollback();
-        toast.error(error.message);
-      },
-      onSuccess: (updated) => {
-        setMessage(queryClient, updated);
-        onClose();
-      },
-    })
-  );
+  const handleSave = () => {
+    if (canSave) save();
+  };
 
   return (
     <RichTextEditor
-      value={content}
+      initialContent={content}
       onChange={setContent}
-      footerLeft={imageUrl && <AttachmentChip url={imageUrl} onRemoveImage={() => setImageUrl(null)} />}
-      sendButton={
-        <div className="flex items-center gap-2">
-          <Button type="button" size="sm" variant="secondary" onClick={onClose} disabled={updateMutation.isPending}>
+      onSubmit={handleSave}
+      onCancel={onClose}
+      label="Edit message"
+      autoFocus
+      attachment={imageUrl && <AttachmentChip url={imageUrl} onRemove={() => setImageUrl(null)} />}
+      actions={
+        <>
+          <Button type="button" size="sm" variant="ghost" onClick={onClose} disabled={isPending}>
             Cancel
           </Button>
-          <Button
-            type="button"
-            size="sm"
-            disabled={updateMutation.isPending || isMessageEmpty({ content, hasImage: !!imageUrl })}
-            onClick={() => updateMutation.mutate({ messageId: message.id, content, removeImage: !imageUrl })}
-          >
-            {updateMutation.isPending ? <Loader2Icon className="size-4 animate-spin" /> : "Save"}
+          <Button type="button" size="sm" disabled={!canSave} onClick={handleSave}>
+            {isPending && <Loader2Icon className="animate-spin" />}
+            Save
           </Button>
-        </div>
+        </>
       }
     />
   );

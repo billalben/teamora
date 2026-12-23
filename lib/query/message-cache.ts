@@ -5,8 +5,7 @@ import {
   type ThreadMessages,
   threadMessagesKey,
 } from "@/lib/query/message-keys";
-import type { Message, Reaction, RichText } from "@/schemas/message";
-import type { PublicUser } from "@/schemas/user";
+import type { Message, Reaction } from "@/schemas/message";
 
 /**
  * A message can be cached twice: in its channel list and in a thread, either as
@@ -14,46 +13,26 @@ import type { PublicUser } from "@/schemas/user";
  */
 type MessageLocation = Pick<Message, "id" | "channelId" | "threadId">;
 
-export function buildOptimisticMessage(input: {
-  content: RichText;
-  channelId: string;
-  threadId?: string;
-  imageUrl?: string;
-  author: PublicUser;
-}): Message {
-  return {
-    id: `optimistic-${crypto.randomUUID()}`,
-    channelId: input.channelId,
-    threadId: input.threadId ?? null,
-    content: input.content,
-    imageUrl: input.imageUrl ?? null,
-    createdAt: new Date(),
-    editedAt: null,
-    deletedAt: null,
-    author: { id: input.author.id, name: input.author.name, image: input.author.image },
-    reactions: [],
-    replyCount: 0,
-  };
-}
-
 /**
- * Pauses refetches and returns a function that restores the cached messages, for
- * undoing an optimistic update.
+ * Stops refetches that would overwrite an optimistic update. Call the returned
+ * function once the update is settled, to run the ones that were stopped.
  */
-export async function snapshotMessages(queryClient: QueryClient, location: MessageLocation) {
+export async function pauseMessageRefetches(queryClient: QueryClient, location: MessageLocation) {
   const keys: QueryKey[] = [
     messageListInfiniteKey(location.channelId),
     threadMessagesKey(location.threadId ?? location.id),
   ];
   // A list that is still loading has nothing to protect, so let it finish.
-  const loadedKeys = keys.filter((queryKey) => queryClient.getQueryData(queryKey) !== undefined);
+  const refetching = keys.filter((queryKey) => {
+    const state = queryClient.getQueryState(queryKey);
 
-  await Promise.all(loadedKeys.map((queryKey) => queryClient.cancelQueries({ queryKey })));
+    return state?.data !== undefined && state.fetchStatus !== "idle";
+  });
 
-  const snapshots = loadedKeys.map((queryKey) => [queryKey, queryClient.getQueryData(queryKey)] as const);
+  await Promise.all(refetching.map((queryKey) => queryClient.cancelQueries({ queryKey })));
 
   return () => {
-    for (const [queryKey, data] of snapshots) queryClient.setQueryData(queryKey, data);
+    for (const queryKey of refetching) void queryClient.invalidateQueries({ queryKey });
   };
 }
 
@@ -101,18 +80,6 @@ export function addMessage(queryClient: QueryClient, message: Message) {
     ...parent,
     replyCount: parent.replyCount + 1,
   }));
-}
-
-/** Swaps an optimistic message for the saved one. */
-export function replaceOptimisticMessage(queryClient: QueryClient, optimisticId: string, message: Message) {
-  updateMessage(queryClient, { ...message, id: optimisticId, threadId: message.threadId }, () => message);
-
-  // A refetch may have dropped the optimistic copy in the meantime.
-  if (message.threadId) {
-    addToThread(queryClient, message.threadId, message);
-  } else {
-    addToChannel(queryClient, message);
-  }
 }
 
 /** Applies a change everywhere a message is cached, leaving other items untouched. */

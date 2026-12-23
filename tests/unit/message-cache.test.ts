@@ -1,29 +1,15 @@
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it } from "vitest";
-import {
-  addMessage,
-  buildOptimisticMessage,
-  replaceOptimisticMessage,
-  setMessage,
-  snapshotMessages,
-  toggleReaction,
-} from "@/lib/query/message-cache";
+import { addMessage, pauseMessageRefetches, setMessage, toggleReaction } from "@/lib/query/message-cache";
 import {
   type InfiniteMessages,
   messageListInfiniteKey,
   type ThreadMessages,
   threadMessagesKey,
 } from "@/lib/query/message-keys";
-import type { Message } from "@/schemas/message";
+import { createMessage } from "@/tests/support/messages";
 
-const author = { id: "user-1", name: "Mia", image: null };
 const channelId = "channel-1";
-
-const createMessage = (id: string, overrides: Partial<Message> = {}): Message => ({
-  ...buildOptimisticMessage({ content: { type: "doc" }, channelId, author }),
-  id,
-  ...overrides,
-});
 
 let queryClient: QueryClient;
 
@@ -63,13 +49,6 @@ describe("addMessage", () => {
   });
 });
 
-it("replaces an optimistic message without duplicating it", () => {
-  addMessage(queryClient, createMessage("optimistic"));
-  replaceOptimisticMessage(queryClient, "optimistic", createMessage("saved"));
-
-  expect(channelMessages().map(({ id }) => id)).toEqual(["saved", "newest", "parent"]);
-});
-
 it("updates a message in the channel and its thread", () => {
   setMessage(queryClient, createMessage("parent", { content: null }));
 
@@ -77,14 +56,18 @@ it("updates a message in the channel and its thread", () => {
   expect(thread("parent").parent.content).toBeNull();
 });
 
-it("rolls back to the snapshot", async () => {
-  const before = channelMessages();
-  const rollback = await snapshotMessages(queryClient, createMessage("failed"));
+it("stops a refetch during an optimistic update, and runs it afterwards", async () => {
+  const queryKey = messageListInfiniteKey(channelId);
+  const state = () => queryClient.getQueryState(queryKey);
 
-  addMessage(queryClient, createMessage("failed"));
-  rollback();
+  void queryClient.fetchQuery({ queryKey, queryFn: () => new Promise(() => {}), staleTime: 0 }).catch(() => {});
+  expect(state()?.fetchStatus).toBe("fetching");
 
-  expect(channelMessages()).toEqual(before);
+  const resume = await pauseMessageRefetches(queryClient, createMessage("parent"));
+  expect(state()).toMatchObject({ fetchStatus: "idle", isInvalidated: false });
+
+  resume();
+  expect(state()?.isInvalidated).toBe(true);
 });
 
 it("toggles only the user's own reaction", () => {

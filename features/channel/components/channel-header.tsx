@@ -1,107 +1,25 @@
-"use client";
-
-import { useState } from "react";
-import { LogOutIcon, MessageSquareIcon, PencilIcon, TrashIcon } from "lucide-react";
-
-import { Button } from "@/components/ui/button";
-import { useThread } from "@/features/thread/providers/thread-provider";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ChannelMenu } from "./channel-menu";
 import { ChannelsTrigger } from "./channels-trigger";
-
-import { AddChannelMembers } from "./add-channel-members";
-import { EditChannel } from "./edit-channel";
-import { DeleteChannel } from "./delete-channel";
-import { LeaveChannel } from "./leave-channel";
 
 type ChannelHeaderProps = {
   channelId: string;
-  channelName?: string;
-  isAdmin?: boolean;
-  isMember?: boolean;
+  /** Absent while it loads. */
+  channel?: { name: string; isAdmin: boolean };
 };
 
-export function ChannelHeader({ channelId, channelName = "", isAdmin, isMember }: ChannelHeaderProps) {
-  const { selectedThreadId, isThreadOpen, toggleThread } = useThread();
-
-  const [openDialog, setOpenDialog] = useState<"edit" | "delete" | "leave" | null>(null);
-
-  const canManageChannel = Boolean(isAdmin);
-  const canLeave = Boolean(!isAdmin && isMember);
-
+export function ChannelHeader({ channelId, channel }: ChannelHeaderProps) {
   return (
-    <div className="flex h-14 items-center justify-between gap-2 border-b px-4">
-      <div className="flex min-w-0 items-center gap-2">
-        <ChannelsTrigger className="shrink-0" />
+    <header className="flex h-14 shrink-0 items-center gap-1 border-b px-3">
+      <ChannelsTrigger className="shrink-0" />
 
-        <h1 className="truncate text-lg font-semibold"># {channelName}</h1>
-
-        {canManageChannel && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7 shrink-0"
-            aria-label="Rename channel"
-            onClick={() => setOpenDialog("edit")}
-          >
-            <PencilIcon className="size-3.5" />
-          </Button>
-        )}
-      </div>
-
-      <div className="flex shrink-0 items-center space-x-2">
-        {selectedThreadId && (
-          <Button
-            variant={isThreadOpen ? "secondary" : "ghost"}
-            size="icon"
-            onClick={() => toggleThread(selectedThreadId)}
-            aria-label="Toggle thread"
-          >
-            <MessageSquareIcon className="size-4" />
-          </Button>
-        )}
-
-        {canManageChannel && (
-          <>
-            <AddChannelMembers channelId={channelId} />
-
-            <Button variant="ghost" size="icon" aria-label="Delete channel" onClick={() => setOpenDialog("delete")}>
-              <TrashIcon className="size-4 text-destructive" />
-            </Button>
-          </>
-        )}
-
-        {canLeave && (
-          <Button variant="ghost" size="icon" aria-label="Leave channel" onClick={() => setOpenDialog("leave")}>
-            <LogOutIcon className="size-4" />
-          </Button>
-        )}
-      </div>
-
-      {canManageChannel && (
-        <>
-          <EditChannel
-            channelId={channelId}
-            channelName={channelName}
-            open={openDialog === "edit"}
-            onOpenChange={(open) => setOpenDialog(open ? "edit" : null)}
-          />
-
-          <DeleteChannel
-            channelId={channelId}
-            channelName={channelName}
-            open={openDialog === "delete"}
-            onOpenChange={(open) => setOpenDialog(open ? "delete" : null)}
-          />
-        </>
+      {channel ? (
+        <h1 className="flex min-w-0">
+          <ChannelMenu channelId={channelId} channelName={channel.name} isAdmin={channel.isAdmin} />
+        </h1>
+      ) : (
+        <Skeleton className="h-5 w-32" />
       )}
-
-      {canLeave && (
-        <LeaveChannel
-          channelId={channelId}
-          channelName={channelName}
-          open={openDialog === "leave"}
-          onOpenChange={(open) => setOpenDialog(open ? "leave" : null)}
-        />
-      )}
-    </div>
+    </header>
   );
 }

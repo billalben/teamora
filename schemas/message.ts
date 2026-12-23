@@ -66,6 +66,8 @@ export const messageSchema = z.object({
   createdAt: z.coerce.date(),
   editedAt: z.coerce.date().nullable(),
   deletedAt: z.coerce.date().nullable(),
+  /** Deleted, with text left to bring back. Images are gone for good. */
+  canRestore: z.boolean(),
   author: publicUserSchema,
   reactions: z.array(reactionSchema),
   replyCount: z.number(),

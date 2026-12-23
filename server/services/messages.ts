@@ -1,3 +1,4 @@
+import { isRichTextEmpty } from "@/lib/rich-text/is-empty";
 import type { Prisma } from "@/lib/generated/prisma/client";
 import type { Message, RichText } from "@/schemas/message";
 
@@ -26,6 +27,7 @@ export function toMessage({ _count, content, attachment, ...row }: MessageRow): 
     ...row,
     content: row.deletedAt ? null : (content as RichText),
     imageUrl: row.deletedAt ? null : (attachment?.url ?? null),
+    canRestore: row.deletedAt !== null && !isRichTextEmpty(content as RichText),
     replyCount: _count.replies,
   };
 }

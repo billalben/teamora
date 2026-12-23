@@ -84,6 +84,13 @@ An `Attachment` row records who uploaded each file. Messages reference attachmen
 
 Custom query client (`lib/query/client.ts`) uses oRPC's `StandardRPCJsonSerializer` for proper serialization of BigInt, Map, Set, etc. Server-side hydration uses the cached `getQueryClient` from `lib/query/hydration.tsx`.
 
+### Messages on the client
+
+- Changes to an existing message (edit, delete, react) go through `useOptimisticMessage`. It rolls back only that message on failure.
+- Unsent messages live in the outbox (`lib/query/outbox.ts`), not in the message cache. A failed one stays in the list until it is retried, edited or discarded.
+- Drafts are stored per user and conversation in `features/message/lib/drafts.ts`.
+- The open thread and linked message are URL parameters (`?thread=`, `?message=`). Use `useThread` and `messagePath`, never local state.
+
 ## Git conventions
 
 - **Commit messages**: conventional commits enforced via `commitlint` (husky `commit-msg` hook).
@@ -93,3 +100,6 @@ Custom query client (`lib/query/client.ts`) uses oRPC's `StandardRPCJsonSerializ
 ## UI
 
 shadcn/ui (New York style) with `components.json`. Components live in `components/ui/`. The `@/*` alias maps to the project root.
+
+- Colours come from the tokens in `app/globals.css`, defined for light and dark. Don't use raw palette classes, except in `lib/identity-color.ts`.
+- Icon-only buttons use `components/icon-button.tsx`, which gives them a name and a tooltip.

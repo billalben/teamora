@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { SparkleIcon, SparklesIcon } from "lucide-react";
+import { useState } from "react";
+import { SparklesIcon } from "lucide-react";
+import { IconButton } from "@/components/icon-button";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { eventIteratorToStream } from "@orpc/server";
@@ -12,22 +13,20 @@ import { Message, MessageContent, MessageResponse } from "@/components/ai-elemen
 import { Skeleton } from "@/components/ui/skeleton";
 
 type ComposeAssistantProps = {
-  content: RichText;
+  getContent: () => RichText;
   onAccept?: (text: string) => void;
   disabled?: boolean;
 };
 
-export function ComposeAssistant({ content, onAccept, disabled }: ComposeAssistantProps) {
+export function ComposeAssistant({ getContent, onAccept, disabled }: ComposeAssistantProps) {
   const [openPopover, setOpenPopover] = useState(false);
-
-  const contentRef = useRef(content);
 
   const { messages, status, sendMessage, setMessages, stop, error, clearError } = useChat({
     id: `compose-assistant`,
     transport: {
       async sendMessages(options) {
         return eventIteratorToStream(
-          await client.ai.compose.generate({ content: contentRef.current }, { signal: options.abortSignal })
+          await client.ai.compose.generate({ content: getContent() }, { signal: options.abortSignal })
         );
       },
       reconnectToStream() {
@@ -66,30 +65,23 @@ export function ComposeAssistant({ content, onAccept, disabled }: ComposeAssista
       .map((p) => p.text)
       .join("\n\n") ?? "";
 
-  useEffect(() => {
-    contentRef.current = content;
-  }, [content]);
-
   return (
     <Popover open={openPopover} onOpenChange={handleOpenPopover}>
       <PopoverTrigger
         render={
-          <Button type="button" size="sm" className="" disabled={disabled}>
-            <span className="flex items-center gap-1">
-              <SparkleIcon className="size-3.5" />
-              <span className="text-xs font-medium">Rewrite</span>
-            </span>
-          </Button>
+          <IconButton label="Rewrite with AI" size="icon-sm" className="text-primary" disabled={disabled}>
+            <SparklesIcon />
+          </IconButton>
         }
       />
 
-      <PopoverContent className="w-100 p-0">
+      <PopoverContent className="w-100 max-w-[calc(100vw-2rem)] p-0">
         <div>
           <div className="flex items-center justify-between gap-2 px-4 py-3 border-b">
-            <Button className="flex items-center gap-1">
-              <SparklesIcon />
-              <span className="text-sm font-medium">Rewrite with AI</span>
-            </Button>
+            <p className="flex items-center gap-2 text-sm font-medium">
+              <SparklesIcon className="size-4 text-primary" />
+              Rewrite with AI
+            </p>
 
             {status === "streaming" && (
               <Button type="button" variant="outline" size="sm" onClick={stop}>
@@ -101,7 +93,7 @@ export function ComposeAssistant({ content, onAccept, disabled }: ComposeAssista
           <div className="px-4 py-3 max-h-80 overflow-y-auto">
             {error ? (
               <div>
-                <div className="text-red-500">{error.message}</div>
+                <div className="mb-2 text-sm text-destructive">{error.message}</div>
                 <Button
                   type="button"
                   size="sm"
