@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { buttonVariants } from "@/components/ui/button";
 import { ChangePasswordForm } from "@/features/auth/components/change-password-form";
 import { ProfileForm } from "@/features/auth/components/profile-form";
+import { GUEST_LIFETIME_HOURS } from "@/lib/guest";
 import { getCurrentUser } from "@/server/session";
 
 export const metadata: Metadata = { title: "Account | Teamora" };
@@ -23,7 +24,9 @@ export default async function AccountPage() {
 
       <div>
         <h1 className="text-2xl font-semibold">Account</h1>
-        <p className="text-sm text-muted-foreground">Signed in as {user.email}</p>
+        <p className="text-sm text-muted-foreground">
+          {user.isGuest ? "Temporary demo account" : `Signed in as ${user.email}`}
+        </p>
       </div>
 
       <section className="rounded-xl border bg-card p-6">
@@ -31,11 +34,23 @@ export default async function AccountPage() {
         <ProfileForm name={user.name} />
       </section>
 
-      <section className="rounded-xl border bg-card p-6">
-        <h2 className="font-medium">Password</h2>
-        <p className="mb-4 text-sm text-muted-foreground">Changing it signs you out on your other devices.</p>
-        <ChangePasswordForm />
-      </section>
+      {user.isGuest ? (
+        <section className="rounded-xl border bg-card p-6">
+          <h2 className="font-medium">Keep using Teamora</h2>
+          <p className="mb-4 text-sm text-muted-foreground">
+            This demo is deleted after {GUEST_LIFETIME_HOURS} hours. Create an account to start your own workspace.
+          </p>
+          <Link href="/sign-up" className={buttonVariants()}>
+            Create an account
+          </Link>
+        </section>
+      ) : (
+        <section className="rounded-xl border bg-card p-6">
+          <h2 className="font-medium">Password</h2>
+          <p className="mb-4 text-sm text-muted-foreground">Changing it signs you out on your other devices.</p>
+          <ChangePasswordForm />
+        </section>
+      )}
     </main>
   );
 }

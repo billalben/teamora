@@ -10,6 +10,7 @@ import {
   updateChannel,
   updateChannelMembers,
 } from "./channel";
+import { startDemo } from "./demo";
 import { acceptInvitation, cancelInvitation, createInvitation, listInvitations } from "./invitation";
 import { leaveWorkspace, listActivity, listMembers, removeMember, updateMemberRole } from "./member";
 import {
@@ -25,6 +26,9 @@ import { createRealtimeToken } from "./realtime";
 import { createWorkspace, deleteWorkspace, listWorkspaces, updateWorkspace } from "./workspace";
 
 export const router = {
+  demo: {
+    start: startDemo,
+  },
   workspace: {
     list: listWorkspaces,
     create: createWorkspace,

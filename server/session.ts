@@ -11,7 +11,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
 
   if (!session) return null;
 
-  const { id, name, email, image } = session.user;
+  const { id, name, email, image, isAnonymous } = session.user;
 
-  return { id, name, email, image: image ?? null };
+  return { id, name, email, image: image ?? null, isGuest: isAnonymous ?? false };
 });

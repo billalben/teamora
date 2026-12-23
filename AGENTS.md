@@ -10,6 +10,7 @@ pnpm test         # vitest (needs db:up); add --project unit|server|realtime for
 pnpm typecheck    # generate route types, then tsc --noEmit
 pnpm db:up        # start local Postgres (docker compose)
 pnpm db:down      # stop local Postgres
+pnpm db:seed      # local account with the sample workspace
 pnpm format       # prettier on all files
 pnpm knip         # dead-code / unused-dependency check
 pnpm knip:md      # knip output to markdown
@@ -51,6 +52,7 @@ Users, sessions and organizations live in our own database. **Organizations are 
 - `server/session.ts` exports `getCurrentUser`; use it in layouts and pages. `lib/auth-client.ts` is the browser client.
 - `proxy.ts` runs Arcjet bot detection and redirects visitors without a session cookie. It does not validate the session: layouts and procedures do.
 - Organization endpoints under `/api/auth/organization` are blocked. Use the `workspace` procedures, which apply our own rules and limits.
+- Demo guests are Better Auth anonymous users (`user.isGuest`), created only by `demo.start`. Sample content is in `server/demo/content.ts` and also powers `pnpm db:seed`, which refuses non-local databases. Deleting guests goes through `server/services/guests.ts`, so their files are deleted too.
 - Channel access always goes through `server/services/channel-access.ts`.
 
 ### Generated code

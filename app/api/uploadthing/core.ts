@@ -1,5 +1,6 @@
 import { createUploadthing, type FileRouter } from "uploadthing/next";
 import { UploadThingError } from "uploadthing/server";
+import { LIMITS } from "@/server/limits";
 import { prisma } from "@/server/prisma";
 import { getCurrentUser } from "@/server/session";
 
@@ -18,6 +19,13 @@ export const ourFileRouter = {
       const user = await getCurrentUser();
 
       if (!user) throw new UploadThingError("Unauthorized");
+
+      if (
+        user.isGuest &&
+        (await prisma.attachment.count({ where: { uploaderId: user.id } })) >= LIMITS.uploadsPerGuest
+      ) {
+        throw new UploadThingError(`Demo accounts can upload up to ${LIMITS.uploadsPerGuest} images.`);
+      }
 
       return { userId: user.id };
     })

@@ -8,7 +8,7 @@ import { jsonToMarkdown } from "@/lib/rich-text/json-to-md";
 import { messageContentSchema, messageIdSchema, type RichText } from "@/schemas/message";
 import { requiredAuthMiddleware } from "@/server/middlewares/auth";
 import { base } from "@/server/middlewares/base";
-import { aiSecurityMiddleware } from "@/server/middlewares/security";
+import { aiSecurityMiddleware, guestAiSecurityMiddleware } from "@/server/middlewares/security";
 import { prisma } from "@/server/prisma";
 import { getAccessibleMessage } from "@/server/services/channel-access";
 
@@ -21,6 +21,7 @@ const model = openrouter.chat(env.LLM_MODEL);
 export const generateThreadSummary = base
   .use(requiredAuthMiddleware)
   .use(aiSecurityMiddleware)
+  .use(guestAiSecurityMiddleware)
   .route({
     method: "GET",
     path: "/ai/thread/summary",
@@ -127,6 +128,7 @@ Before responding, verify that:
 export const generateCompose = base
   .use(requiredAuthMiddleware)
   .use(aiSecurityMiddleware)
+  .use(guestAiSecurityMiddleware)
   .route({
     method: "POST",
     path: "/ai/compose/generate",

@@ -36,6 +36,7 @@ It is designed for small product and engineering teams who want a focused, fast 
 
 ### At a glance
 
+- One-click demo: every visitor gets a private, pre-filled workspace, without signing up
 - Realtime messaging with channels, threads, and emoji reactions
 - AI thread summaries and an AI compose assistant, streamed as they are generated
 - Live presence so you always know who is online
@@ -76,6 +77,7 @@ It is designed for small product and engineering teams who want a focused, fast 
 - Three roles: owner, admin and member. Channels are visible to workspace admins and to the members added to them.
 - Invite teammates with a link that only the invited email address can accept.
 - Email and password accounts, stored in the app's own database.
+- **One-click demo** — creates a temporary guest account and a private copy of a sample workspace. Guests never see each other's data. Signing in or up ends the demo and deletes it; otherwise it expires after 24 hours and is deleted when later demos start.
 
 ---
 
@@ -205,6 +207,7 @@ cp .env.example .env.local
 # 3. Start PostgreSQL and run migrations
 pnpm db:up
 npx prisma migrate dev
+pnpm db:seed   # optional: a local account with the sample workspace; see prisma/seed.ts
 
 # 4. Start the Next.js dev server
 pnpm dev
@@ -238,7 +241,7 @@ Copy `.env.example` to `.env.local` and provide the following values.
 | `REALTIME_SECRET`           | Server, Worker | Random secret shared by the app and the Worker: `openssl rand -base64 32` |
 | `UPLOADTHING_TOKEN`         | Server         | UploadThing API token                                                     |
 | `LLM_KEY`                   | Server         | OpenRouter API key                                                        |
-| `LLM_MODEL`                 | Server         | OpenRouter model ID (defaults to a free-tier model)                       |
+| `LLM_MODEL`                 | Server         | OpenRouter model ID (`openrouter/free` picks an available free model)     |
 | `NEXT_PUBLIC_PARTYKIT_HOST` | Client         | Public host of the realtime Cloudflare Worker                             |
 
 Environment variables are validated at startup with `@t3-oss/env-nextjs` and Zod (`lib/env.ts`), so the app fails fast on misconfiguration.
@@ -257,6 +260,7 @@ Environment variables are validated at startup with `@t3-oss/env-nextjs` and Zod
 | `pnpm format`                 | Format all files with Prettier                            |
 | `pnpm typecheck`              | Generate route types and typecheck                        |
 | `pnpm db:up` / `pnpm db:down` | Start or stop local Postgres (Docker)                     |
+| `pnpm db:seed`                | Create a local account with the sample workspace          |
 | `pnpm knip`                   | Detect dead code and unused dependencies                  |
 | `pnpm knip:md`                | Write Knip output to `knip-report.md`                     |
 | `pnpm wrangler:dev`           | Run the realtime Cloudflare Worker locally                |
@@ -275,6 +279,12 @@ Vitest runs three projects: `unit`, `server` (procedures and permissions against
 ## API reference
 
 All procedures are defined with oRPC and served from `/rpc`. Every procedure below is type-safe end to end — request and response types are inferred on the client directly from the router.
+
+### Demo
+
+| Procedure    | Method | Path    | Description                                |
+| ------------ | ------ | ------- | ------------------------------------------ |
+| `demo.start` | POST   | `/demo` | Sign in as a guest with a sample workspace |
 
 ### Workspace & members
 
@@ -344,7 +354,7 @@ All procedures are defined with oRPC and served from `/rpc`. Every procedure bel
 
 The schema lives in `prisma/schema.prisma`. Users and workspaces are ordinary tables, so every channel, message and reaction has a real foreign key to them.
 
-- **User, Session, Account, Verification** — managed by Better Auth.
+- **User, Session, Account, Verification** — managed by Better Auth. `isAnonymous` marks demo guests.
 - **Organization, Member, Invitation** — workspaces, roles and pending invitations. The organization ID is the workspace ID.
 - **Channel, ChannelMember** — channels belong to a workspace and are unique by name within it. Channel access is tied to the workspace membership, so leaving a workspace also removes channel access.
 - **Message** — Tiptap JSON content, with `editedAt` and a soft-delete `deletedAt`. `threadId` points a reply at its parent.
@@ -363,6 +373,7 @@ Security is enforced in depth rather than at a single gateway.
 - **Workspace scoping** — the workspace middleware checks membership and role in the database on every request.
 - **One channel access rule** — every channel, message, thread, reaction and AI procedure goes through `server/services/channel-access.ts`.
 - **Tiered rate limiting** — Arcjet sliding-window rules are applied per operation class: reads (180/min), writes (50/min), heavy writes (8/min), and AI generation (6/min).
+- **Demo limits** — five demo starts per 10 minutes and ten AI requests per hour for each IP address, five uploads per guest, and a cap on active guests.
 - **Authenticated realtime** — sockets need a signed, single-room token, and only the app server can publish. See [Realtime model](#realtime-model).
 - **Upload ownership** — every upload is recorded with its owner. Only the owner can attach it, once, or delete it.
 - **Input validation** — every procedure validates input with Zod schemas in `schemas/`.

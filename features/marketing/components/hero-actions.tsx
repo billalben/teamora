@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { AnimatedGroup } from "@/components/ui/animated-group";
 import { buttonVariants } from "@/components/ui/button";
+import { DemoButton } from "@/features/auth/components/demo-button";
 import { authClient } from "@/lib/auth-client";
 
 const transitionVariants = {
@@ -50,21 +51,19 @@ export function HeroActions() {
         </div>,
       ]
     : [
-        <div key="register" className="bg-foreground/10 rounded-[calc(var(--radius-xl)+0.125rem)] border p-0.5">
-          <Link href="/sign-up" className={buttonVariants({ size: "lg", className: "rounded-xl px-5 text-base" })}>
-            <span className="text-nowrap">Get started</span>
-          </Link>
+        <div key="demo" className="bg-foreground/10 rounded-[calc(var(--radius-xl)+0.125rem)] border p-0.5">
+          <DemoButton size="lg" className="rounded-xl px-5 text-base" />
         </div>,
         <Link
-          href="/sign-in"
-          key="login"
+          href="/sign-up"
+          key="register"
           className={buttonVariants({
             size: "lg",
             variant: "ghost",
             className: "h-10.5 rounded-xl px-5",
           })}
         >
-          <span className="text-nowrap">Sign in</span>
+          <span className="text-nowrap">Create an account</span>
         </Link>,
       ];
 

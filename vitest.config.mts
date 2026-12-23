@@ -30,6 +30,8 @@ export default defineConfig({
           include: ["tests/server/**/*.test.ts"],
           globalSetup: "tests/support/migrate-database.ts",
           setupFiles: "tests/support/server-mocks.ts",
+          // Lets the `next/headers` mock reach the plugin that sets session cookies.
+          server: { deps: { inline: [/better-auth/] } },
           env: {
             DATABASE_URL: testDatabaseUrl,
             BETTER_AUTH_URL: "http://localhost:3000",

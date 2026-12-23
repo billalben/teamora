@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { currentUserSchema, publicUserSchema } from "./user";
+import { publicUserSchema } from "./user";
 
 export const workspaceRoleSchema = z.enum(["owner", "admin", "member"]);
 
@@ -15,7 +15,7 @@ export const assignableRoleSchema = z.enum(["admin", "member"]);
 
 export type AssignableRole = z.infer<typeof assignableRoleSchema>;
 
-export const workspaceMemberSchema = currentUserSchema.extend({ role: workspaceRoleSchema });
+export const workspaceMemberSchema = publicUserSchema.extend({ email: z.string(), role: workspaceRoleSchema });
 
 export type WorkspaceMember = z.infer<typeof workspaceMemberSchema>;
 

@@ -1,14 +1,17 @@
 import "server-only";
 
+import { randomUUID } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
-import { organization } from "better-auth/plugins";
+import { anonymous, organization } from "better-auth/plugins";
 import { env } from "@/lib/env";
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, profileSchema } from "@/schemas/auth";
+import { DEMO_EMAIL_DOMAIN } from "@/server/demo/content";
 import { LIMITS } from "@/server/limits";
 import { prisma } from "@/server/prisma";
+import { deleteGuestWorkspaces } from "@/server/services/guests";
 
 const ONE_WEEK_IN_SECONDS = 60 * 60 * 24 * 7;
 
@@ -29,6 +32,13 @@ function validateProfile<T extends { name?: string; image?: string | null }>(use
   return { data: { ...user, name: profile.data.name } };
 }
 
+/** The demo's addresses are reserved, so nobody can register as a sample teammate. */
+function validateEmail(user: { email: string; isAnonymous?: unknown }) {
+  if (!user.isAnonymous && user.email.toLowerCase().endsWith(`@${DEMO_EMAIL_DOMAIN}`)) {
+    throw new APIError("BAD_REQUEST", { message: "This email address can't be used." });
+  }
+}
+
 export const auth = betterAuth({
   appName: "Teamora",
   baseURL: env.BETTER_AUTH_URL,
@@ -41,11 +51,25 @@ export const auth = betterAuth({
   },
   databaseHooks: {
     user: {
-      create: { before: async (user) => validateProfile(user) },
+      create: {
+        before: async (user) => {
+          validateEmail(user);
+
+          return validateProfile(user);
+        },
+      },
       update: { before: async (user) => validateProfile(user) },
     },
   },
+  // Demos start through `demo.start`, which adds limits and the sample workspace.
+  disabledPaths: ["/sign-in/anonymous", "/delete-anonymous-user"],
   plugins: [
+    anonymous({
+      generateName: () => "Guest",
+      generateRandomEmail: () => `guest-${randomUUID()}@${DEMO_EMAIL_DOMAIN}`,
+      // Runs when a guest signs in or signs up. The plugin then deletes the guest account.
+      onLinkAccount: ({ anonymousUser }) => deleteGuestWorkspaces([anonymousUser.user.id]),
+    }),
     // Workspaces are Better Auth organizations. The browser reaches them only
     // through the oRPC procedures; see `app/api/auth/[...all]/route.ts`.
     organization({

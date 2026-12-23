@@ -3,4 +3,6 @@ export const LIMITS = {
   workspacesPerUser: 20,
   membersPerWorkspace: 100,
   channelsPerWorkspace: 50,
+  uploadsPerGuest: 5,
+  activeGuests: 500,
 } as const;

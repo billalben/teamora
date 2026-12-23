@@ -50,7 +50,9 @@ export function UserNav({ idPrefix = "user-nav" }: { idPrefix?: string }) {
             <UserAvatar user={user} />
             <div className="grid flex-1 text-left text-sm leading-tight">
               <p className="truncate font-medium">{user.name}</p>
-              <p className="text-xs truncate text-muted-foreground">{user.email}</p>
+              <p className="text-xs truncate text-muted-foreground">
+                {user.isGuest ? "Temporary demo account" : user.email}
+              </p>
             </div>
           </DropdownMenuLabel>
 

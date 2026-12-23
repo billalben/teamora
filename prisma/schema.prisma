@@ -17,6 +17,8 @@ model User {
   email         String   @unique
   emailVerified Boolean  @default(false)
   image         String?
+  /// A temporary guest account created by the demo.
+  isAnonymous   Boolean? @default(false)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -30,6 +32,8 @@ model User {
   reactions         MessageReaction[]
   performedActivity WorkspaceActivity[] @relation("ActivityActor")
   subjectOfActivity WorkspaceActivity[] @relation("ActivityTarget")
+
+  @@index([isAnonymous, createdAt])
 }
 
 model Session {

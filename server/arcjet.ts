@@ -14,3 +14,10 @@ export const aj = arcjet({
   // Rules are added per operation type in `server/middlewares/security.ts`.
   rules: [],
 });
+
+/** For visitors without an account, and limits a new guest account must not reset. */
+export const ajByIp = arcjet({
+  key: env.ARCJET_KEY,
+  characteristics: ["ip.src"],
+  rules: [],
+});

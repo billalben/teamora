@@ -7,7 +7,10 @@ export const publicUserSchema = z.object({
   image: z.string().nullable(),
 });
 
-export const currentUserSchema = publicUserSchema.extend({ email: z.string() });
-
 export type PublicUser = z.infer<typeof publicUserSchema>;
-export type CurrentUser = z.infer<typeof currentUserSchema>;
+
+export type CurrentUser = PublicUser & {
+  email: string;
+  /** Signed in through the demo. The account is temporary. */
+  isGuest: boolean;
+};

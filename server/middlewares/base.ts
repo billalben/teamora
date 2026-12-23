@@ -3,6 +3,7 @@ import { os } from "@orpc/server";
 
 export const base = os.$context<{ request: Request | ArcjetNextRequest }>().errors({
   RATE_LIMITER: {
+    status: 429,
     message: "Too many requests. Please try again later.",
   },
   BAD_REQUEST: {

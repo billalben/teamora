@@ -4,8 +4,13 @@ import { session } from "./session";
 // Procedures run outside a Next.js request, so requests are faked here.
 vi.mock("next/headers", () => ({
   headers: async () => session.headers,
-  cookies: async () => ({ get: () => undefined, set: () => undefined }),
+  cookies: async () => ({
+    get: () => undefined,
+    set: (name: string, value: string) => session.cookies.set(name, value),
+  }),
 }));
+
+vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<object>()), after: vi.fn() }));
 
 // Arcjet and UploadThing are external services.
 vi.mock("@/server/middlewares/security", async () => {
@@ -18,6 +23,8 @@ vi.mock("@/server/middlewares/security", async () => {
     writeSecurityMiddleware: allow,
     heavyWriteSecurityMiddleware: allow,
     aiSecurityMiddleware: allow,
+    demoSecurityMiddleware: allow,
+    guestAiSecurityMiddleware: allow,
   };
 });
 
