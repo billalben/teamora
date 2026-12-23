@@ -1,13 +1,14 @@
 "use client";
 
-import { useInfiniteQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { MessageItem } from "./message-item";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { MessageRow } from "./message-row";
+import { useThread } from "@/features/thread/providers/thread-provider";
 import { orpc } from "@/lib/orpc";
 import { MESSAGE_PAGE_SIZE, messageListInfiniteKey } from "@/lib/query/message-keys";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { ChevronDown, MessageCircleOffIcon } from "lucide-react";
+import { ChevronDown, MessageCircleOffIcon, MessageSquareIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AnimatePresence, motion } from "motion/react";
 
@@ -19,6 +20,7 @@ function isNearBottom(el: HTMLDivElement) {
 
 export function MessagesList() {
   const params = useParams<{ channelId: string }>();
+  const { openThread } = useThread();
 
   const hasInitialScrolledRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -52,10 +54,6 @@ export function MessagesList() {
     staleTime: 30_000, // 30 seconds
     refetchOnWindowFocus: false,
   });
-
-  const {
-    data: { user },
-  } = useSuspenseQuery(orpc.workspace.list.queryOptions());
 
   const items = useMemo(() => {
     return query.data?.pages.flatMap((page) => page.items) ?? [];
@@ -138,7 +136,18 @@ export function MessagesList() {
         </div>
       )}
 
-      {items.length === 0 ? (
+      {query.isPending ? (
+        <p role="status" className="grid h-full place-items-center text-sm text-muted-foreground">
+          Loading messages…
+        </p>
+      ) : query.isError && items.length === 0 ? (
+        <div className="grid h-full place-content-center justify-items-center gap-3 text-sm text-muted-foreground">
+          <p>We couldn&apos;t load the messages.</p>
+          <Button variant="outline" size="sm" onClick={() => query.refetch()}>
+            Try again
+          </Button>
+        </div>
+      ) : items.length === 0 ? (
         <Empty className="h-full">
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -151,7 +160,23 @@ export function MessagesList() {
       ) : (
         <div ref={scrollRef} onScroll={handleScroll} className="h-full overflow-y-auto px-4 flex flex-col gap-4">
           {items.map((message) => (
-            <MessageItem key={message.id} message={message} user={user} />
+            <MessageRow
+              key={message.id}
+              message={message}
+              onOpenThread={openThread}
+              footer={
+                message.replyCount > 0 && (
+                  <button
+                    type="button"
+                    className="mt-1 inline-flex cursor-pointer items-center gap-x-2 rounded-sm text-xs text-muted-foreground hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none"
+                    onClick={() => openThread(message.id)}
+                  >
+                    <MessageSquareIcon className="size-4" />
+                    {message.replyCount} {message.replyCount === 1 ? "reply" : "replies"}
+                  </button>
+                )
+              }
+            />
           ))}
         </div>
       )}

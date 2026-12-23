@@ -7,8 +7,8 @@ import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import Image from "next/image";
 
-import { RegisterLink, LoginLink, LogoutLink } from "@kinde-oss/kinde-auth-nextjs/components";
-import { useKindeBrowserClient } from "@kinde-oss/kinde-auth-nextjs";
+import { signOut } from "@/features/auth/lib/sign-out";
+import { authClient } from "@/lib/auth-client";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const menuItems = [
@@ -22,8 +22,8 @@ export function HeroHeader() {
   const [menuState, setMenuState] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
 
-  const { getUser, isLoading } = useKindeBrowserClient();
-  const user = getUser();
+  const { data: session, isPending } = authClient.useSession();
+  const user = session?.user;
 
   useEffect(() => {
     const handleScroll = () => {
@@ -93,7 +93,7 @@ export function HeroHeader() {
                   ))}
                 </ul>
               </div>
-              {isLoading ? (
+              {isPending ? (
                 <>
                   <Skeleton className="h-8 w-20 rounded-md" />
                   <Skeleton className="h-8 w-20 rounded-md" />
@@ -106,32 +106,37 @@ export function HeroHeader() {
                         Dashboard
                       </Link>
 
-                      <LogoutLink
+                      <button
+                        type="button"
+                        onClick={() => signOut()}
                         className={buttonVariants({
                           variant: "outline",
                           size: "sm",
                           className: cn(isScrolled && "lg:hidden"),
                         })}
                       >
-                        Log out
-                      </LogoutLink>
+                        Sign out
+                      </button>
                     </>
                   ) : (
                     <>
-                      <LoginLink className={buttonVariants({ size: "sm", className: cn(isScrolled && "lg:hidden") })}>
-                        Log in
-                      </LoginLink>
+                      <Link
+                        href="/sign-in"
+                        className={buttonVariants({ size: "sm", className: cn(isScrolled && "lg:hidden") })}
+                      >
+                        Sign in
+                      </Link>
 
-                      <RegisterLink
+                      <Link
+                        href="/sign-up"
                         className={buttonVariants({
                           variant: "outline",
                           size: "sm",
                           className: cn(isScrolled ? "lg:inline-flex" : "hidden"),
                         })}
-                        authUrlParams={{ is_create_org: "true" }}
                       >
                         Get Started
-                      </RegisterLink>
+                      </Link>
                     </>
                   )}
                 </div>

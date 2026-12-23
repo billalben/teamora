@@ -3,28 +3,30 @@
 import { buttonVariants } from "@/components/ui/button";
 import { orpc } from "@/lib/orpc";
 import { cn } from "@/lib/utils";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { HashIcon } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 
 export function ChannelList() {
-  const { data } = useSuspenseQuery(orpc.channel.list.queryOptions());
-
-  const params = useParams<{ workspaceId: string; channelId: string }>();
+  const params = useParams<{ workspaceId: string; channelId?: string }>();
+  const { data: channels = [] } = useQuery(
+    orpc.channel.list.queryOptions({ input: { workspaceId: params.workspaceId } })
+  );
 
   return (
     <div className="space-x-0.5 py-1">
-      {data.channels.length === 0 ? (
+      {channels.length === 0 ? (
         <p className="text-sm text-muted-foreground px-3">No channels available.</p>
       ) : (
-        data.channels.map((channel) => {
+        channels.map((channel) => {
           const isActive = channel.id === params.channelId;
 
           return (
             <Link
               key={channel.id}
               href={`/workspace/${params.workspaceId}/channel/${channel.id}`}
+              aria-current={isActive ? "page" : undefined}
               className={buttonVariants({
                 variant: "ghost",
                 className: cn(

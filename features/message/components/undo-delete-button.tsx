@@ -2,11 +2,11 @@
 
 import { Button } from "@/components/ui/button";
 import { useRestoreMessage } from "@/features/message/hooks/use-message-deletion";
-import type { MessageWithCount } from "@/lib/query/message-cache";
+import type { Message } from "@/schemas/message";
 import { Loader2Icon } from "lucide-react";
 
 type UndoDeleteButtonProps = {
-  message: MessageWithCount;
+  message: Message;
 };
 
 export function UndoDeleteButton({ message }: UndoDeleteButtonProps) {

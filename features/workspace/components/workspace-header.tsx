@@ -1,16 +1,15 @@
 "use client";
 
-import { orpc } from "@/lib/orpc";
-import { useSuspenseQuery } from "@tanstack/react-query";
-import { WorkspaceActions } from "./workspace-actions";
 import { MembersOverview } from "@/features/workspace/components/member/members-overview";
+import { useCurrentWorkspace } from "@/features/workspace/hooks/use-current-workspace";
+import { WorkspaceActions } from "./workspace-actions";
 
 export function WorkspaceHeader() {
-  const { data } = useSuspenseQuery(orpc.channel.list.queryOptions());
+  const { name } = useCurrentWorkspace();
 
   return (
     <div className="flex w-full min-w-0 items-center justify-between gap-2">
-      <h1 className="truncate text-lg font-semibold">{data.currentWorkspace.orgName}</h1>
+      <h2 className="truncate text-lg font-semibold">{name}</h2>
 
       <div className="flex shrink-0 items-center gap-1">
         <MembersOverview />

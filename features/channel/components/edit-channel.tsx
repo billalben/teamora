@@ -46,8 +46,8 @@ export function EditChannel({ channelId, channelName, open: openProp, onOpenChan
       onSuccess: (channel) => {
         toast.success(`Channel renamed to ${channel.name}`);
         sendEvent({ type: "channel:updated", payload: { channelId } });
-        queryClient.invalidateQueries({ queryKey: orpc.channel.list.queryKey() });
-        queryClient.invalidateQueries({ queryKey: orpc.channel.get.queryKey({ input: { channelId } }) });
+        queryClient.invalidateQueries({ queryKey: orpc.channel.list.key() });
+        queryClient.invalidateQueries({ queryKey: orpc.channel.get.key({ input: { channelId } }) });
         setOpen(false);
       },
       onError: (error) => {

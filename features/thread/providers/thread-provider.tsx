@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState } from "react";
+import { createContext, useCallback, useContext, useState } from "react";
 
 type ThreadContextValue = {
   selectedThreadId: string | null;
@@ -16,10 +16,11 @@ export function ThreadProvider({ children }: { children: React.ReactNode }) {
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [isThreadOpen, setIsThreadOpen] = useState(false);
 
-  const openThread = (messageId: string) => {
+  // Stable, so opening a thread doesn't re-render every message row.
+  const openThread = useCallback((messageId: string) => {
     setSelectedThreadId(messageId);
     setIsThreadOpen(true);
-  };
+  }, []);
 
   const closeThread = () => {
     setSelectedThreadId(null);

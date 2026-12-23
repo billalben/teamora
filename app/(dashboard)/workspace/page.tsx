@@ -1,34 +1,23 @@
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { getKindeServerSession } from "@kinde-oss/kinde-auth-nextjs/server";
-import { getDefaultOrgCode } from "@/server/services/default-org";
-import { Building2Icon } from "lucide-react";
 import { redirect } from "next/navigation";
-import { CreateWorkspace } from "@/features/workspace/components/create-workspace";
+import { CreateWorkspaceForm } from "@/features/workspace/components/create-workspace-form";
+import { client } from "@/lib/orpc";
 
 export default async function WorkspacePage() {
-  const { getOrganization } = getKindeServerSession();
-  const [org, defaultOrgCode] = await Promise.all([getOrganization(), getDefaultOrgCode()]);
+  const [firstWorkspace] = await client.workspace.list();
 
-  if (org?.orgCode && org.orgCode !== defaultOrgCode) {
-    redirect(`/workspace/${org.orgCode}`);
-  }
+  if (firstWorkspace) redirect(`/workspace/${firstWorkspace.id}`);
 
   return (
-    <div className="relative flex h-full w-full items-center justify-center p-6">
-      <Empty className="from-muted/50 to-background h-full bg-linear-to-b from-30%">
-        <EmptyHeader>
-          <EmptyMedia variant="default">
-            <div className="size-12">
-              <Building2Icon className="size-12 text-muted-foreground" />
-            </div>
-          </EmptyMedia>
-          <EmptyTitle>No Workspace Found</EmptyTitle>
-          <EmptyDescription>You are not part of any workspace yet. Create one to get started.</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent className="max-w-xs mx-auto">
-          <CreateWorkspace idPrefix="empty" />
-        </EmptyContent>
-      </Empty>
-    </div>
+    <main className="flex h-full items-center justify-center p-6">
+      <div className="w-full max-w-sm">
+        <h1 className="text-2xl font-semibold">Create your workspace</h1>
+        <p className="mt-2 mb-6 text-sm text-muted-foreground">
+          A workspace is where your team&apos;s channels and messages live. If a teammate invited you, open their
+          invitation link instead.
+        </p>
+
+        <CreateWorkspaceForm id="onboarding-workspace" />
+      </div>
+    </main>
   );
 }

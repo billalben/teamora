@@ -1,146 +1,125 @@
-import { useState } from "react";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import { Loader2Icon } from "lucide-react";
-import { Controller, useForm } from "react-hook-form";
+"use client";
+
 import { zodResolver } from "@hookform/resolvers/zod";
-import { inviteMemberSchema, InviteMemberSchemaType } from "@/schemas/member";
-import { Input } from "@/components/ui/input";
-import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { CopyIcon } from "lucide-react";
+import { Controller, useForm } from "react-hook-form";
+import { FormTextField } from "@/components/form-text-field";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { copyInviteLink, getInviteLink } from "@/features/workspace/lib/invite-link";
 import { orpc } from "@/lib/orpc";
-import { toast } from "sonner";
-import { useWorkspaceRealtime } from "@/features/workspace/providers/workspace-realtime-provider";
+import { inviteMemberSchema, type InviteMemberSchemaType } from "@/schemas/member";
 
 type InviteMemberProps = {
-  trigger?: React.ReactElement;
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
+  workspaceId: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 };
 
-export function InviteMember({ trigger, open, onOpenChange }: InviteMemberProps = {}) {
-  const [internalOpen, setInternalOpen] = useState(false);
-  const isControlled = open !== undefined;
-  const isModalOpen = isControlled ? open : internalOpen;
-
+export function InviteMember({ workspaceId, open, onOpenChange }: InviteMemberProps) {
   const queryClient = useQueryClient();
-  const { sendEvent } = useWorkspaceRealtime();
-
   const form = useForm<InviteMemberSchemaType>({
     resolver: zodResolver(inviteMemberSchema),
-    defaultValues: { email: "" },
+    defaultValues: { email: "", role: "member" },
   });
 
-  const inviteMutation = useMutation(
-    orpc.workspace.member.invite.mutationOptions({
-      onSuccess: ({ userId }) => {
-        toast.success("Member added successfully!");
-        form.reset();
-        setOpen(false);
-
-        sendEvent({ type: "member:joined", payload: { userId } });
-
-        // Refresh the member lists shown in the header popover and the sidebar.
-        queryClient.invalidateQueries({ queryKey: orpc.workspace.member.list.queryKey() });
-        queryClient.invalidateQueries({ queryKey: orpc.workspace.member.activity.queryKey({ input: {} }) });
-      },
-      onError: (error) => {
-        toast.error(error.message);
-      },
+  const invite = useMutation(
+    orpc.workspace.invitation.create.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: orpc.workspace.invitation.key() }),
     })
   );
 
-  const setOpen = (next: boolean) => {
-    if (!isControlled) {
-      setInternalOpen(next);
-    }
-
-    onOpenChange?.(next);
+  const reset = () => {
+    form.reset();
+    invite.reset();
   };
 
   const handleOpenChange = (next: boolean) => {
-    // Prevent closing while the request is in flight (covers the X button, outside click and Escape).
-    if (!next && inviteMutation.isPending) {
-      return;
-    }
+    if (!next && invite.isPending) return;
+    if (next) reset();
 
-    setOpen(next);
-
-    if (!next) {
-      form.reset();
-    }
-  };
-
-  const onSubmit = (values: InviteMemberSchemaType) => {
-    inviteMutation.mutate(values);
+    onOpenChange(next);
   };
 
   return (
-    <Dialog open={isModalOpen} onOpenChange={handleOpenChange} disablePointerDismissal={inviteMutation.isPending}>
-      {trigger && <DialogTrigger render={trigger} />}
+    <Dialog open={open} onOpenChange={handleOpenChange} onOpenChangeComplete={(isOpen) => !isOpen && reset()}>
+      <DialogContent className="sm:max-w-md">
+        {invite.isSuccess ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>Share this link</DialogTitle>
+              <DialogDescription>
+                Teamora doesn&apos;t send emails. Only {invite.variables.email} can use this link, for the next 7 days.
+              </DialogDescription>
+            </DialogHeader>
 
-      <DialogContent className="sm:max-w-sm">
-        <DialogHeader>
-          <DialogTitle>Add member</DialogTitle>
-          <DialogDescription>Add an existing account to this workspace by their email.</DialogDescription>
-        </DialogHeader>
+            <div className="flex gap-2">
+              <Input
+                readOnly
+                aria-label="Invitation link"
+                value={getInviteLink(invite.data.id)}
+                onFocus={(event) => event.target.select()}
+              />
+              <Button onClick={() => copyInviteLink(invite.data.id)}>
+                <CopyIcon />
+                Copy
+              </Button>
+            </div>
 
-        <form id="form-invite-member" onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-          <FieldGroup>
-            <Controller
-              name="email"
-              control={form.control}
-              render={({ field, fieldState }) => {
-                return (
-                  <Field data-invalid={fieldState.invalid}>
-                    <FieldLabel htmlFor="form-invite-member-email">Email</FieldLabel>
-                    <Input
-                      {...field}
-                      id="form-invite-member-email"
-                      type="email"
-                      aria-invalid={fieldState.invalid}
-                      placeholder="teammate@example.com"
-                      autoComplete="off"
-                      disabled={inviteMutation.isPending}
-                    />
-                    {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
-                  </Field>
-                );
-              }}
-            />
-          </FieldGroup>
-        </form>
-
-        <DialogFooter>
-          <Field orientation="horizontal" className="justify-end">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => handleOpenChange(false)}
-              disabled={inviteMutation.isPending}
-            >
-              Cancel
+            <Button variant="outline" onClick={reset}>
+              Invite someone else
             </Button>
-            <Button type="submit" form="form-invite-member" disabled={inviteMutation.isPending}>
-              {inviteMutation.isPending ? (
-                <>
-                  <Loader2Icon className="size-4 animate-spin" />
-                  Adding...
-                </>
-              ) : (
-                "Add member"
-              )}
-            </Button>
-          </Field>
-        </DialogFooter>
+          </>
+        ) : (
+          <>
+            <DialogHeader>
+              <DialogTitle>Invite a teammate</DialogTitle>
+              <DialogDescription>You&apos;ll get a link to share with them.</DialogDescription>
+            </DialogHeader>
+
+            <form onSubmit={form.handleSubmit((values) => invite.mutate({ workspaceId, ...values }))} noValidate>
+              <FieldGroup>
+                <FormTextField
+                  control={form.control}
+                  name="email"
+                  label="Email"
+                  type="email"
+                  placeholder="teammate@example.com"
+                  autoComplete="off"
+                  disabled={invite.isPending}
+                />
+
+                <Controller
+                  control={form.control}
+                  name="role"
+                  render={({ field }) => (
+                    <Field>
+                      <FieldLabel htmlFor="invite-role">Role</FieldLabel>
+                      <select
+                        {...field}
+                        id="invite-role"
+                        disabled={invite.isPending}
+                        className="h-9 rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      >
+                        <option value="member">Member: joins channels they are added to</option>
+                        <option value="admin">Admin: manages channels and members</option>
+                      </select>
+                    </Field>
+                  )}
+                />
+
+                {invite.error && <FieldError errors={[invite.error]} />}
+
+                <Button type="submit" disabled={invite.isPending}>
+                  {invite.isPending ? "Creating link…" : "Create invitation link"}
+                </Button>
+              </FieldGroup>
+            </form>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );

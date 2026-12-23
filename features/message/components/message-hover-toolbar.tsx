@@ -1,24 +1,22 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
-import { useThread } from "@/features/thread/providers/thread-provider";
-import type { MessageWithCount } from "@/lib/query/message-cache";
 import { MessageSquareTextIcon, PencilIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import type { Message } from "@/schemas/message";
 import { DeleteMessageButton } from "./delete-message-button";
 
 type MessageHoverToolbarProps = {
-  message: MessageWithCount;
-  canEdit: boolean;
+  message: Message;
+  canManage: boolean;
   onEdit: () => void;
-  showThreadButton?: boolean;
+  onOpenThread?: (messageId: string) => void;
 };
 
-export function MessageHoverToolbar({ message, canEdit, onEdit, showThreadButton = true }: MessageHoverToolbarProps) {
-  const { toggleThread } = useThread();
-  const canManage = canEdit && !message.deletedAt;
+export function MessageHoverToolbar({ message, canManage, onEdit, onOpenThread }: MessageHoverToolbarProps) {
+  if (!canManage && !onOpenThread) return null;
 
   return (
-    <div className="absolute -right-2 -top-3 items-center gap-1 rounded-md border-gray-200 bg-white/90 px-1.5 py-1 shadow-sm backdrop-blur-sm transition-opacity group-hover:opacity-100 opacity-0 dark:border-neutral-800 dark:bg-neutral-900/90">
+    <div className="absolute -top-3 -right-2 flex items-center gap-1 rounded-md border bg-popover px-1.5 py-1 opacity-0 shadow-sm transition-opacity group-hover:opacity-100 focus-within:opacity-100">
       {canManage && (
         <>
           <Button variant="ghost" size="icon" onClick={onEdit} aria-label="Edit message">
@@ -29,8 +27,8 @@ export function MessageHoverToolbar({ message, canEdit, onEdit, showThreadButton
         </>
       )}
 
-      {showThreadButton && !message.deletedAt && (
-        <Button variant="ghost" size="icon" onClick={() => toggleThread(message.id)} aria-label="Open thread">
+      {onOpenThread && (
+        <Button variant="ghost" size="icon" onClick={() => onOpenThread(message.id)} aria-label="Open thread">
           <MessageSquareTextIcon className="size-4" />
         </Button>
       )}

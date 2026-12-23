@@ -40,17 +40,15 @@ export const channelIdSchema = z.object({
   channelId: z.string().min(1),
 });
 
-export const addChannelMemberSchema = z.object({
-  channelId: z.string().min(1),
-  userId: z.string().min(1),
-});
-
-export const removeChannelMemberSchema = z.object({
-  channelId: z.string().min(1),
-  userId: z.string().min(1),
-});
-
 export const updateChannelMembersSchema = z.object({
   channelId: z.string().min(1),
-  userIds: z.array(z.string().min(1)),
+  userIds: z.array(z.string().min(1)).max(200),
+});
+
+export const createChannelSchema = channelNameSchema.extend({ workspaceId: z.string().min(1) });
+
+export const channelSummarySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  createdById: z.string().nullable(),
 });

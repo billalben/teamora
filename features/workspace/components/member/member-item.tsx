@@ -1,77 +1,75 @@
+import { MoreHorizontalIcon, ShieldIcon, UserIcon, UserMinusIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { UserAvatar } from "@/components/user-avatar";
-import { cn } from "@/lib/utils";
-import { isWorkspaceAdmin } from "@/schemas/member";
-import { organization_user } from "@kinde/management-api-js";
-import { MoreHorizontalIcon, UserMinusIcon } from "lucide-react";
+import type { AssignableRole, WorkspaceMember } from "@/schemas/member";
+import { OnlineStatus } from "./online-status";
 
 type MemberItemProps = {
-  member: organization_user;
+  member: WorkspaceMember;
   isOnline: boolean;
-  canRemove?: boolean;
-  onRemove?: (member: organization_user) => void;
+  canManage: boolean;
+  onChangeRole: (member: WorkspaceMember, role: AssignableRole) => void;
+  onRemove: (member: WorkspaceMember) => void;
 };
 
-export function MemberItem({ member, isOnline, canRemove, onRemove }: MemberItemProps) {
-  const isAdmin = isWorkspaceAdmin(member.roles);
-  const hasActions = canRemove;
-
+export function MemberItem({ member, isOnline, canManage, onChangeRole, onRemove }: MemberItemProps) {
   return (
-    <div className="group flex items-center gap-3 px-3 py-2 hover:bg-accent transition-colors">
-      <div className="relative">
-        <UserAvatar className="size-8" picture={member.picture} email={member.email} name={member.full_name} />
+    <li className="flex items-center gap-3 px-4 py-2">
+      <UserAvatar user={member}>
+        <OnlineStatus isOnline={isOnline} />
+      </UserAvatar>
 
-        {/* online/offline status indicator */}
-        <div
-          className={cn(
-            "absolute right-0 bottom-0 size-3 rounded-full border border-background",
-            isOnline ? "bg-green-500" : "bg-gray-400"
-          )}
-        ></div>
-      </div>
-
-      {/* member info */}
-      <div className="flex-1 min-w-0">
+      <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <p className="text-sm font-medium truncate">{member.full_name}</p>
-          {isAdmin && <Badge>Admin</Badge>}
+          <p className="truncate text-sm font-medium">{member.name}</p>
+          {member.role !== "member" && (
+            <Badge variant="secondary" className="capitalize">
+              {member.role}
+            </Badge>
+          )}
         </div>
 
-        <p className="text-sm text-muted-foreground truncate pt-0.5">{member.email}</p>
+        <p className="truncate text-xs text-muted-foreground">{member.email}</p>
       </div>
 
-      {hasActions && (
+      {canManage && (
         <DropdownMenu>
           <DropdownMenuTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-8 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100"
-                aria-label={`Actions for ${member.full_name ?? member.email ?? "member"}`}
-              />
-            }
+            render={<Button variant="ghost" size="icon" className="size-8" aria-label={`Manage ${member.name}`} />}
           >
             <MoreHorizontalIcon className="size-4" />
           </DropdownMenuTrigger>
 
           <DropdownMenuContent align="end" className="w-52">
-            {canRemove && (
-              <DropdownMenuItem variant="destructive" onClick={() => onRemove?.(member)}>
-                <UserMinusIcon />
-                Remove from workspace
+            {member.role === "admin" ? (
+              <DropdownMenuItem onClick={() => onChangeRole(member, "member")}>
+                <UserIcon />
+                Make member
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem onClick={() => onChangeRole(member, "admin")}>
+                <ShieldIcon />
+                Make admin
               </DropdownMenuItem>
             )}
+
+            <DropdownMenuSeparator />
+
+            <DropdownMenuItem variant="destructive" onClick={() => onRemove(member)}>
+              <UserMinusIcon />
+              Remove from workspace
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       )}
-    </div>
+    </li>
   );
 }

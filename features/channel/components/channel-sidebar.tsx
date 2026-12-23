@@ -1,7 +1,6 @@
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { getQueryClient, HydrateClient } from "@/lib/query/hydration";
 import { WorkspaceList } from "@/features/workspace/components/workspace-list";
 import { UserNav } from "@/features/workspace/components/user-nav";
 import { CreateWorkspace } from "@/features/workspace/components/create-workspace";
@@ -10,36 +9,25 @@ import { ChannelList } from "./channel-list";
 import { CreateNewChannel } from "./create-new-channel";
 import { WorkspaceHeader } from "@/features/workspace/components/workspace-header";
 import { WorkspaceMembersList } from "@/features/workspace/components/workspace-members-list";
-import { PlanUsage } from "@/features/workspace/components/plan-usage";
 
 export function ChannelSidebar() {
-  const queryClient = getQueryClient();
-
   return (
     <div className="flex h-full w-full flex-col border-r border-border bg-secondary">
       {/* Mobile-only workspace switcher + user menu (the rail is hidden below md) */}
       <div className="flex items-center gap-2 border-b border-border px-3 py-3 pr-10 md:hidden">
         <div className="min-w-0 flex-1 overflow-x-auto">
-          <HydrateClient client={queryClient}>
-            <WorkspaceList orientation="horizontal" />
-          </HydrateClient>
+          <WorkspaceList orientation="horizontal" />
         </div>
 
         <CreateWorkspace idPrefix="sidebar" />
 
-        <HydrateClient client={queryClient}>
-          <UserNav idPrefix="sidebar" />
-        </HydrateClient>
+        <UserNav idPrefix="sidebar" />
       </div>
 
       {/* Header */}
       <div className="flex h-14 items-center border-b border-border px-4">
-        <HydrateClient client={queryClient}>
-          <WorkspaceHeader />
-        </HydrateClient>
+        <WorkspaceHeader />
       </div>
-
-      <PlanUsage />
 
       <div className="px-4 py-2">
         {/* Create New Channel */}
@@ -55,9 +43,7 @@ export function ChannelSidebar() {
           </CollapsibleTrigger>
 
           <CollapsibleContent>
-            <HydrateClient client={queryClient}>
-              <ChannelList />
-            </HydrateClient>
+            <ChannelList />
           </CollapsibleContent>
         </Collapsible>
       </div>
@@ -71,9 +57,7 @@ export function ChannelSidebar() {
           </CollapsibleTrigger>
 
           <CollapsibleContent>
-            <HydrateClient client={queryClient}>
-              <WorkspaceMembersList />
-            </HydrateClient>
+            <WorkspaceMembersList />
           </CollapsibleContent>
         </Collapsible>
       </div>

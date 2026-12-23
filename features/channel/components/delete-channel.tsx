@@ -42,22 +42,14 @@ export function DeleteChannel({ channelId, channelName, open: openProp, onOpenCh
 
   const deleteMutation = useMutation(
     orpc.channel.delete.mutationOptions({
-      onSuccess: async () => {
+      onSuccess: () => {
         toast.success(`Channel ${channelName} deleted`);
         sendEvent({ type: "channel:deleted", payload: { channelId } });
         setOpen(false);
         setConfirmation("");
 
-        await queryClient.invalidateQueries({ queryKey: orpc.channel.list.queryKey() });
-
-        const next = queryClient.getQueryData<{ channels: { id: string }[] }>(orpc.channel.list.queryKey());
-        const nextChannel = next?.channels.find((channel) => channel.id !== channelId);
-
-        router.push(
-          nextChannel
-            ? `/workspace/${params.workspaceId}/channel/${nextChannel.id}`
-            : `/workspace/${params.workspaceId}`
-        );
+        void queryClient.invalidateQueries({ queryKey: orpc.channel.list.key() });
+        router.push(`/workspace/${params.workspaceId}`);
       },
       onError: (error) => {
         toast.error(error.message);

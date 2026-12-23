@@ -1,8 +1,8 @@
-import type { MessageWithCount } from "@/lib/query/message-cache";
+import type { Message } from "@/schemas/message";
 import { UndoDeleteButton } from "./undo-delete-button";
 
 type DeletedMessagePlaceholderProps = {
-  message: MessageWithCount;
+  message: Message;
   canUndo: boolean;
 };
 

@@ -67,5 +67,3 @@ export function useAttachmentUpload() {
     isRemovingAttachment: removeStagedAttachmentMutation.isPending,
   };
 }
-
-export type UseAttachmentUploadReturn = ReturnType<typeof useAttachmentUpload>;

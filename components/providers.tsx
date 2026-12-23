@@ -1,7 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { createQueryClient, isRateLimitError, type QueryClientErrorHandler } from "@/lib/query/client";
+import {
+  createQueryClient,
+  isRateLimitError,
+  isUnauthorizedError,
+  type QueryClientErrorHandler,
+} from "@/lib/query/client";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { toast } from "sonner";
 
@@ -10,6 +15,13 @@ const handleQueryError: QueryClientErrorHandler = (error) => {
     toast.error("You're doing that too fast. Please wait a moment and try again.", {
       id: "rate-limit",
     });
+  }
+
+  // The session expired while the app was open.
+  if (typeof window !== "undefined" && isUnauthorizedError(error)) {
+    const redirect = encodeURIComponent(`${window.location.pathname}${window.location.search}`);
+
+    window.location.assign(`/sign-in?redirect=${redirect}`);
   }
 };
 

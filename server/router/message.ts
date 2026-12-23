@@ -1,132 +1,85 @@
+import { z } from "zod";
+import type { Prisma } from "@/lib/generated/prisma/client";
+import { getUploadThingFileKey } from "@/lib/image";
+import {
+  createMessageSchema,
+  isMessageEmpty,
+  messageIdSchema,
+  messageSchema,
+  reactionSchema,
+  type RichText,
+  toggleMessageReactionSchema,
+  updateMessageSchema,
+} from "@/schemas/message";
+import { requiredAuthMiddleware } from "@/server/middlewares/auth";
+import { base } from "@/server/middlewares/base";
 import {
   readSecurityMiddleware,
   standardSecurityMiddleware,
   writeSecurityMiddleware,
 } from "@/server/middlewares/security";
-import z from "zod";
-import { requiredAuthMiddleware } from "@/server/middlewares/auth";
-import { base } from "@/server/middlewares/base";
-import { requiredWorkspaceMiddleware } from "@/server/middlewares/workspace";
 import { prisma } from "@/server/prisma";
-import {
-  createMessageSchema,
-  messageIdSchema,
-  toggleMessageReactionSchema,
-  updateMessageSchema,
-} from "@/schemas/message";
-import { getAvatar } from "@/lib/get-avatar";
-import { getUploadThingFileKey } from "@/lib/image";
+import { getAccessibleMessage, getChannelAccess } from "@/server/services/channel-access";
+import { messageSelect, toMessage } from "@/server/services/messages";
 import { utapi } from "@/server/uploadthing";
-import { Message } from "@/lib/generated/prisma/client";
-import { findWorkspaceMember, getWorkspaceMembers } from "@/server/middlewares/workspace";
-import { isWorkspaceAdmin } from "@/schemas/member";
 
-type MessageReactions = { messageReactions: { emoji: string; userId: string }[] };
-const messageWithReactions = z.custom<Message & MessageReactions & { _count: { replies: number } }>();
-const messageWithReactionsOnly = z.custom<Message & MessageReactions>();
+const NO_CHANNEL_ACCESS = "This channel doesn't exist or you don't have access to it.";
 
-/**
- * Returns true when the user can access the channel: they are a workspace admin
- * or an explicit channel member. Every message operation must check this so
- * private channels can't be read or written by direct RPC calls.
- */
-async function canAccessChannel(workspaceId: string, channelId: string, userId: string) {
-  const [members, channelMembership] = await Promise.all([
-    getWorkspaceMembers(workspaceId),
-    prisma.channelMember.findUnique({
-      where: { channelId_userId: { channelId, userId } },
-      select: { id: true },
-    }),
-  ]);
+const readBase = base.use(requiredAuthMiddleware).use(standardSecurityMiddleware).use(readSecurityMiddleware);
+const writeBase = base.use(requiredAuthMiddleware).use(standardSecurityMiddleware).use(writeSecurityMiddleware);
 
-  return isWorkspaceAdmin(findWorkspaceMember(members, userId)?.roles) || Boolean(channelMembership);
+const toJson = (content: RichText) => content as Prisma.InputJsonObject;
+
+/** Best effort: the message change has already succeeded. */
+async function deleteUploadedImage(imageUrl: string) {
+  const fileKey = getUploadThingFileKey(imageUrl);
+
+  if (!fileKey) return;
+
+  try {
+    await utapi.deleteFiles(fileKey);
+  } catch (error) {
+    console.error("[message] failed to delete image", error);
+  }
 }
 
-/**
- * Deleted messages are soft-deleted so the author can undo. Anyone reading a
- * deleted message only ever receives a tombstone: content and image are stripped
- * so the original body is never exposed.
- */
-function redactDeleted<T extends Pick<Message, "deletedAt" | "content" | "imageUrl">>(message: T): T {
-  if (!message.deletedAt) return message;
-
-  return { ...message, content: "", imageUrl: null } as T;
-}
-
-export const createMessage = base
-  .use(requiredAuthMiddleware)
-  .use(requiredWorkspaceMiddleware)
-  .use(standardSecurityMiddleware)
-  .use(writeSecurityMiddleware)
-  .route({
-    method: "POST",
-    path: "/messages",
-    summary: "Create Message",
-    description: "Create a new message in a channel.",
-    tags: ["Message"],
-  })
+export const createMessage = writeBase
+  .route({ method: "POST", path: "/messages", summary: "Create Message", tags: ["Message"] })
   .input(createMessageSchema)
-  .output(messageWithReactionsOnly)
+  .output(messageSchema)
   .handler(async ({ input, context, errors }) => {
-    // verify the channel belongs to the workspace
-
-    const channel = await prisma.channel.findUnique({
-      where: {
-        id: input.channelId,
-        workspaceId: context.workspace.orgCode,
-      },
-    });
-
-    if (!channel) {
-      throw errors.FORBIDDEN(); // channel not found or doesn't belong to workspace
+    if (!(await getChannelAccess(context.user.id, input.channelId))) {
+      throw errors.NOT_FOUND({ message: NO_CHANNEL_ACCESS });
     }
 
-    if (!(await canAccessChannel(context.workspace.orgCode, input.channelId, context.user.id))) {
-      throw errors.FORBIDDEN(); // user is not a member of this channel
-    }
-
-    // if this is a thread reply, validate the parent message
     if (input.threadId) {
-      const parentMessage = await prisma.message.findUnique({
-        where: { id: input.threadId, channel: { workspaceId: context.workspace.orgCode } },
+      const parent = await prisma.message.findUnique({
+        where: { id: input.threadId },
+        select: { channelId: true, threadId: true },
       });
 
-      if (!parentMessage || parentMessage.channelId !== input.channelId || parentMessage.threadId !== null) {
-        throw errors.NOT_FOUND(); // parent message not found
+      // Threads are one level deep and never span channels.
+      if (!parent || parent.channelId !== input.channelId || parent.threadId !== null) {
+        throw errors.NOT_FOUND();
       }
     }
 
-    const created = await prisma.message.create({
+    const message = await prisma.message.create({
       data: {
-        content: input.content,
+        content: toJson(input.content),
         imageUrl: input.imageUrl,
         channelId: input.channelId,
+        threadId: input.threadId,
         authorId: context.user.id,
-        authorAvatarUrl: getAvatar({ email: context.user.email, picture: context.user.picture }),
-        authorEmail: context.user.email!,
-        authorName: context.user.given_name ?? "unknown",
-        threadId: input.threadId ?? null,
       },
-      include: {
-        messageReactions: { select: { emoji: true, userId: true } },
-      },
+      select: messageSelect,
     });
 
-    return created;
+    return toMessage(message);
   });
 
-export const listMessages = base
-  .use(requiredAuthMiddleware)
-  .use(requiredWorkspaceMiddleware)
-  .use(standardSecurityMiddleware)
-  .use(readSecurityMiddleware)
-  .route({
-    method: "GET",
-    path: "/messages",
-    summary: "List Messages",
-    description: "List messages in a channel.",
-    tags: ["Message"],
-  })
+export const listMessages = readBase
+  .route({ method: "GET", path: "/messages", summary: "List Messages", tags: ["Message"] })
   .input(
     z.object({
       channelId: z.string(),
@@ -134,371 +87,182 @@ export const listMessages = base
       cursor: z.string().optional(),
     })
   )
-  .output(
-    z.object({
-      items: z.array(messageWithReactions),
-      nextCursor: z.string().nullable(),
-    })
-  )
+  .output(z.object({ items: z.array(messageSchema), nextCursor: z.string().nullable() }))
   .handler(async ({ input, context, errors }) => {
-    const channel = await prisma.channel.findUnique({
-      where: {
-        id: input.channelId,
-        workspaceId: context.workspace.orgCode,
-      },
-    });
-
-    if (!channel) {
-      throw errors.FORBIDDEN(); // channel not found or doesn't belong to workspace
-    }
-
-    if (!(await canAccessChannel(context.workspace.orgCode, input.channelId, context.user.id))) {
-      throw errors.FORBIDDEN(); // user is not a member of this channel
+    if (!(await getChannelAccess(context.user.id, input.channelId))) {
+      throw errors.NOT_FOUND({ message: NO_CHANNEL_ACCESS });
     }
 
     const messages = await prisma.message.findMany({
-      where: {
-        channelId: input.channelId,
-        threadId: null,
-      },
+      where: { channelId: input.channelId, threadId: null },
+      select: messageSelect,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: input.limit + 1,
-      cursor: input.cursor ? { id: input.cursor } : undefined,
-      skip: input.cursor ? 1 : 0,
-      include: {
-        _count: { select: { replies: true } },
-        messageReactions: { select: { emoji: true, userId: true } },
-      },
+      ...(input.cursor ? { cursor: { id: input.cursor }, skip: 1 } : {}),
     });
 
-    const hasMore = messages.length > input.limit;
-    const items = hasMore ? messages.slice(0, -1) : messages;
-    const nextCursor = hasMore ? messages[messages.length - 1].id : null;
+    const items = messages.slice(0, input.limit);
 
     return {
-      items: items.map(redactDeleted),
-      nextCursor,
+      items: items.map(toMessage),
+      // The cursor is the last item returned, since the next page skips it.
+      nextCursor: messages.length > input.limit ? items[items.length - 1].id : null,
     };
   });
 
-export const updateMessage = base
-  .use(requiredAuthMiddleware)
-  .use(requiredWorkspaceMiddleware)
-  .use(standardSecurityMiddleware)
-  .use(writeSecurityMiddleware)
-  .route({
-    method: "PUT",
-    path: "/messages/:messageId",
-    summary: "Update Message",
-    description: "Update a message in a channel.",
-    tags: ["Message"],
-  })
+export const updateMessage = writeBase
+  .route({ method: "PUT", path: "/messages/:messageId", summary: "Update Message", tags: ["Message"] })
   .input(updateMessageSchema)
-  .output(
-    z.object({
-      message: messageWithReactionsOnly,
-      canEdit: z.boolean(),
-    })
-  )
+  .output(messageSchema)
   .handler(async ({ input, context, errors }) => {
-    const message = await prisma.message.findUnique({
-      where: { id: input.messageId, channel: { workspaceId: context.workspace.orgCode } },
-      select: { id: true, authorId: true, imageUrl: true, deletedAt: true, channelId: true },
-    });
+    const message = await getAccessibleMessage(context.user.id, input.messageId);
 
     if (!message) {
-      throw errors.NOT_FOUND(); // message not found
-    }
-
-    if (
-      !message.channelId ||
-      !(await canAccessChannel(context.workspace.orgCode, message.channelId, context.user.id))
-    ) {
-      throw errors.FORBIDDEN(); // user is not a member of this channel
+      throw errors.NOT_FOUND();
     }
 
     if (message.authorId !== context.user.id) {
-      throw errors.FORBIDDEN(); // user is not the author of the message
+      throw errors.FORBIDDEN({ message: "You can only edit your own messages." });
     }
 
     if (message.deletedAt) {
-      throw errors.BAD_REQUEST(); // deleted messages must be restored before editing
+      throw errors.BAD_REQUEST({ message: "Restore this message before editing it." });
     }
 
-    const previousImageUrl = message.imageUrl;
-    const nextImageUrl = input.imageUrl === undefined ? previousImageUrl : input.imageUrl;
+    const imageUrl = input.imageUrl === undefined ? message.imageUrl : input.imageUrl;
+
+    if (isMessageEmpty({ content: input.content, imageUrl })) {
+      throw errors.BAD_REQUEST({ message: "Message cannot be empty." });
+    }
 
     const updated = await prisma.message.update({
-      where: { id: input.messageId },
+      where: { id: message.id },
       data: {
-        content: input.content,
-        ...(input.imageUrl !== undefined ? { imageUrl: input.imageUrl } : {}),
+        imageUrl,
+        content: toJson(input.content),
+        editedAt: new Date(),
       },
-      include: {
-        messageReactions: { select: { emoji: true, userId: true } },
-      },
+      select: messageSelect,
     });
 
-    if (previousImageUrl && previousImageUrl !== nextImageUrl) {
-      const fileKey = getUploadThingFileKey(previousImageUrl);
-
-      if (fileKey) {
-        try {
-          await utapi.deleteFiles(fileKey);
-        } catch {
-          // best-effort cleanup; the message update already succeeded
-        }
-      }
+    if (message.imageUrl && message.imageUrl !== updated.imageUrl) {
+      await deleteUploadedImage(message.imageUrl);
     }
 
-    return {
-      message: updated,
-      canEdit: updated.authorId === context.user.id,
-    };
+    return toMessage(updated);
   });
 
-export const deleteMessage = base
-  .use(requiredAuthMiddleware)
-  .use(requiredWorkspaceMiddleware)
-  .use(standardSecurityMiddleware)
-  .use(writeSecurityMiddleware)
+export const deleteMessage = writeBase
   .route({
     method: "DELETE",
     path: "/messages/:messageId",
     summary: "Delete Message",
-    description: "Soft-delete a message. The author can restore it later.",
+    description: "Soft-delete a message. The author can restore its text, but not its image.",
     tags: ["Message"],
   })
   .input(messageIdSchema)
-  .output(messageWithReactionsOnly)
+  .output(messageSchema)
   .handler(async ({ input, context, errors }) => {
-    const message = await prisma.message.findUnique({
-      where: { id: input.messageId, channel: { workspaceId: context.workspace.orgCode } },
-      select: { id: true, authorId: true, imageUrl: true, channelId: true },
-    });
+    const message = await getAccessibleMessage(context.user.id, input.messageId);
 
     if (!message) {
-      throw errors.NOT_FOUND(); // message not found
-    }
-
-    if (
-      !message.channelId ||
-      !(await canAccessChannel(context.workspace.orgCode, message.channelId, context.user.id))
-    ) {
-      throw errors.FORBIDDEN(); // user is not a member of this channel
+      throw errors.NOT_FOUND();
     }
 
     if (message.authorId !== context.user.id) {
-      throw errors.FORBIDDEN(); // only the author can delete their message
+      throw errors.FORBIDDEN({ message: "You can only delete your own messages." });
     }
 
     const deleted = await prisma.message.update({
-      where: { id: input.messageId },
+      where: { id: message.id },
       data: { deletedAt: new Date(), imageUrl: null },
-      include: {
-        messageReactions: { select: { emoji: true, userId: true } },
-      },
+      select: messageSelect,
     });
 
-    // The image cannot be recovered by undo, so remove the uploaded file.
     if (message.imageUrl) {
-      const fileKey = getUploadThingFileKey(message.imageUrl);
-
-      if (fileKey) {
-        try {
-          await utapi.deleteFiles(fileKey);
-        } catch {
-          // best-effort cleanup; the message delete already succeeded
-        }
-      }
+      await deleteUploadedImage(message.imageUrl);
     }
 
-    return redactDeleted(deleted);
+    return toMessage(deleted);
   });
 
-export const restoreMessage = base
-  .use(requiredAuthMiddleware)
-  .use(requiredWorkspaceMiddleware)
-  .use(standardSecurityMiddleware)
-  .use(writeSecurityMiddleware)
-  .route({
-    method: "POST",
-    path: "/messages/:messageId/restore",
-    summary: "Restore Message",
-    description: "Restore a soft-deleted message. The image is not restored.",
-    tags: ["Message"],
-  })
+export const restoreMessage = writeBase
+  .route({ method: "POST", path: "/messages/:messageId/restore", summary: "Restore Message", tags: ["Message"] })
   .input(messageIdSchema)
-  .output(messageWithReactionsOnly)
+  .output(messageSchema)
   .handler(async ({ input, context, errors }) => {
-    const message = await prisma.message.findUnique({
-      where: { id: input.messageId, channel: { workspaceId: context.workspace.orgCode } },
-      select: { id: true, authorId: true, deletedAt: true, channelId: true },
-    });
+    const message = await getAccessibleMessage(context.user.id, input.messageId);
 
     if (!message) {
-      throw errors.NOT_FOUND(); // message not found
-    }
-
-    if (
-      !message.channelId ||
-      !(await canAccessChannel(context.workspace.orgCode, message.channelId, context.user.id))
-    ) {
-      throw errors.FORBIDDEN(); // user is not a member of this channel
+      throw errors.NOT_FOUND();
     }
 
     if (message.authorId !== context.user.id) {
-      throw errors.FORBIDDEN(); // only the author can restore their message
+      throw errors.FORBIDDEN({ message: "You can only restore your own messages." });
     }
 
-    if (!message.deletedAt) {
-      throw errors.BAD_REQUEST(); // message is not deleted
-    }
-
-    return prisma.message.update({
-      where: { id: input.messageId },
+    const restored = await prisma.message.update({
+      where: { id: message.id },
       data: { deletedAt: null },
-      include: {
-        messageReactions: { select: { emoji: true, userId: true } },
-      },
+      select: messageSelect,
     });
+
+    return toMessage(restored);
   });
 
-export const listThreadReplies = base
-  .use(requiredAuthMiddleware)
-  .use(requiredWorkspaceMiddleware)
-  .use(standardSecurityMiddleware)
-  .use(readSecurityMiddleware)
-  .route({
-    method: "GET",
-    path: "/messages/:messageId/thread",
-    summary: "List Thread Replies",
-    description: "List replies to a thread.",
-    tags: ["Message"],
-  })
-  .input(z.object({ messageId: z.string() }))
-  .output(
-    z.object({
-      parent: messageWithReactions,
-      messages: z.array(messageWithReactions),
-    })
-  )
+export const listThreadReplies = readBase
+  .route({ method: "GET", path: "/messages/:messageId/thread", summary: "List Thread Replies", tags: ["Message"] })
+  .input(messageIdSchema)
+  .output(z.object({ parent: messageSchema, messages: z.array(messageSchema) }))
   .handler(async ({ input, context, errors }) => {
-    const parentRow = await prisma.message.findUnique({
-      where: { id: input.messageId, channel: { workspaceId: context.workspace.orgCode } },
-      include: {
-        _count: { select: { replies: true } },
-        messageReactions: { select: { emoji: true, userId: true } },
-      },
-    });
-
-    if (!parentRow) {
-      throw errors.NOT_FOUND(); // parent message not found
+    if (!(await getAccessibleMessage(context.user.id, input.messageId))) {
+      throw errors.NOT_FOUND();
     }
 
-    if (
-      !parentRow.channelId ||
-      !(await canAccessChannel(context.workspace.orgCode, parentRow.channelId, context.user.id))
-    ) {
-      throw errors.FORBIDDEN(); // user is not a member of this channel
-    }
+    const [parent, replies] = await Promise.all([
+      prisma.message.findUniqueOrThrow({ where: { id: input.messageId }, select: messageSelect }),
+      prisma.message.findMany({
+        where: { threadId: input.messageId },
+        select: messageSelect,
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      }),
+    ]);
 
-    const replies = await prisma.message.findMany({
-      where: { threadId: input.messageId },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      include: {
-        _count: { select: { replies: true } },
-        messageReactions: { select: { emoji: true, userId: true } },
-      },
-    });
-
-    return {
-      parent: redactDeleted(parentRow),
-      messages: replies.map(redactDeleted),
-    };
+    return { parent: toMessage(parent), messages: replies.map(toMessage) };
   });
 
-export const toggleMessageReaction = base
-  .use(requiredAuthMiddleware)
-  .use(requiredWorkspaceMiddleware)
-  .use(standardSecurityMiddleware)
-  .use(writeSecurityMiddleware)
+export const toggleMessageReaction = writeBase
   .route({
     method: "POST",
     path: "/messages/:messageId/reactions",
     summary: "Toggle Message Reaction",
-    description: "Toggle a reaction on a message.",
     tags: ["Message"],
   })
   .input(toggleMessageReactionSchema)
-  .output(
-    z.object({
-      messageId: z.string(),
-      messageReactions: z.array(z.object({ emoji: z.string(), userId: z.string() })),
-    })
-  )
+  .output(z.object({ messageId: z.string(), reactions: z.array(reactionSchema) }))
   .handler(async ({ input, context, errors }) => {
-    const message = await prisma.message.findUnique({
-      where: {
-        id: input.messageId,
-        channel: { workspaceId: context.workspace.orgCode },
-      },
-      select: { id: true, deletedAt: true, channelId: true },
-    });
+    const message = await getAccessibleMessage(context.user.id, input.messageId);
 
     if (!message) {
-      throw errors.NOT_FOUND(); // message not found
-    }
-
-    if (
-      !message.channelId ||
-      !(await canAccessChannel(context.workspace.orgCode, message.channelId, context.user.id))
-    ) {
-      throw errors.FORBIDDEN(); // user is not a member of this channel
+      throw errors.NOT_FOUND();
     }
 
     if (message.deletedAt) {
-      throw errors.BAD_REQUEST(); // cannot react to a deleted message
+      throw errors.BAD_REQUEST({ message: "You can't react to a deleted message." });
     }
 
-    const inserted = await prisma.messageReaction.createMany({
-      data: [
-        {
-          emoji: input.emoji,
-          messageId: input.messageId,
-          userId: context.user.id,
-          userName: context.user.given_name ?? "unknown",
-          userEmail: context.user.email ?? "",
-          userAvatarUrl: getAvatar({ email: context.user.email, picture: context.user.picture }),
-        },
-      ],
-      skipDuplicates: true,
+    const reaction = { messageId: message.id, userId: context.user.id, emoji: input.emoji };
+    const removed = await prisma.messageReaction.deleteMany({ where: reaction });
+
+    if (removed.count === 0) {
+      await prisma.messageReaction.createMany({ data: [reaction], skipDuplicates: true });
+    }
+
+    const reactions = await prisma.messageReaction.findMany({
+      where: { messageId: message.id },
+      select: { emoji: true, userId: true },
+      orderBy: { createdAt: "asc" },
     });
 
-    if (inserted.count === 0) {
-      await prisma.messageReaction.deleteMany({
-        where: {
-          userId: context.user.id,
-          messageId: input.messageId,
-          emoji: input.emoji,
-        },
-      });
-    }
-
-    const updated = await prisma.message.findUnique({
-      where: { id: input.messageId },
-      include: {
-        messageReactions: { select: { emoji: true, userId: true } },
-        _count: { select: { replies: true } },
-      },
-    });
-
-    if (!updated) {
-      throw errors.NOT_FOUND(); // message not found
-    }
-
-    return {
-      messageId: updated.id,
-      messageReactions: (updated.messageReactions ?? []).map((r) => ({ emoji: r.emoji, userId: r.userId })),
-    };
+    return { messageId: message.id, reactions };
   });

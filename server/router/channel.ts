@@ -1,280 +1,179 @@
+import { z } from "zod";
+import { Prisma } from "@/lib/generated/prisma/client";
+import {
+  channelIdSchema,
+  channelSummarySchema,
+  createChannelSchema,
+  updateChannelMembersSchema,
+  updateChannelSchema,
+} from "@/schemas/channel";
+import { isWorkspaceAdmin } from "@/schemas/member";
+import type { CurrentUser } from "@/schemas/user";
+import { workspaceIdSchema } from "@/schemas/workspace";
+import { LIMITS } from "@/server/limits";
+import { requiredAuthMiddleware } from "@/server/middlewares/auth";
+import { base } from "@/server/middlewares/base";
 import {
   heavyWriteSecurityMiddleware,
   readSecurityMiddleware,
   standardSecurityMiddleware,
 } from "@/server/middlewares/security";
-import { z } from "zod";
-import { requiredAuthMiddleware } from "@/server/middlewares/auth";
-import { base } from "@/server/middlewares/base";
-import {
-  findWorkspaceMember,
-  getWorkspaceMembers,
-  requiredWorkspaceAdminMiddleware,
-  requiredWorkspaceMiddleware,
-} from "@/server/middlewares/workspace";
-import {
-  addChannelMemberSchema,
-  channelIdSchema,
-  channelNameSchema,
-  removeChannelMemberSchema,
-  updateChannelMembersSchema,
-  updateChannelSchema,
-} from "@/schemas/channel";
+import { requiredWorkspaceAdminMiddleware, requiredWorkspaceMiddleware } from "@/server/middlewares/workspace";
 import { prisma } from "@/server/prisma";
-import { getPlanLimits } from "@/server/services/plans";
-import { countWorkspaceChannels } from "@/server/services/usage";
-import { Channel } from "@/lib/generated/prisma/client";
-import { organization_user } from "@kinde/management-api-js";
-import { KindeOrganization, KindeUser } from "@kinde-oss/kinde-auth-nextjs";
-import { isWorkspaceAdmin } from "@/schemas/member";
+import { getChannelAccess } from "@/server/services/channel-access";
 
-const channelWithMembers = z.custom<Channel & { members: { userId: string }[] }>();
+const channelSummarySelect = { id: true, name: true, createdById: true } as const;
 
-function uniqueViolation(error: unknown) {
-  return (
-    typeof error === "object" && error !== null && "code" in error && (error as { code?: string }).code === "P2002"
-  );
+function isNameTaken(error: unknown) {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 }
 
-async function loadChannel(channelId: string, workspaceId: string) {
-  return prisma.channel.findUnique({
-    where: { id: channelId, workspaceId },
-    select: { id: true, name: true, createdById: true },
-  });
-}
+const channelBase = base.$context<{ user: CurrentUser }>();
 
-async function assertChannelAccess({
-  channelId,
-  workspaceId,
-  userId,
-  members,
-}: {
-  channelId: string;
-  workspaceId: string;
-  userId: string;
-  members: organization_user[];
-}) {
-  const channel = await loadChannel(channelId, workspaceId);
+const requiredChannelMiddleware = channelBase.middleware(
+  async ({ context, next, errors }, input: { channelId: string }) => {
+    const access = await getChannelAccess(context.user.id, input.channelId);
 
-  if (!channel) {
-    return { channel: null, isAdmin: false, isMember: false };
+    if (!access) {
+      throw errors.NOT_FOUND({ message: "This channel doesn't exist or you don't have access to it." });
+    }
+
+    return next({ context: access });
   }
+);
 
-  const isAdmin = isWorkspaceAdmin(findWorkspaceMember(members, userId)?.roles);
-  const membership = await prisma.channelMember.findUnique({
-    where: { channelId_userId: { channelId, userId } },
-    select: { id: true },
-  });
+const requiredChannelAdminMiddleware = channelBase.middleware(
+  async ({ context, next, errors }, input: { channelId: string }) => {
+    const access = await getChannelAccess(context.user.id, input.channelId);
 
-  return { channel, isAdmin, isMember: Boolean(membership) };
-}
+    if (!access) {
+      throw errors.NOT_FOUND({ message: "This channel doesn't exist or you don't have access to it." });
+    }
+
+    if (!access.isAdmin) {
+      throw errors.FORBIDDEN({ message: "Only workspace admins can perform this action." });
+    }
+
+    return next({ context: access });
+  }
+);
 
 export const createChannel = base
   .use(requiredAuthMiddleware)
-  .use(requiredWorkspaceAdminMiddleware)
   .use(standardSecurityMiddleware)
   .use(heavyWriteSecurityMiddleware)
-  .route({
-    method: "POST",
-    path: "/channel",
-    summary: "Create Channel",
-    description: "Create a new private channel. Only workspace admins can create channels.",
-    tags: ["Channel"],
-  })
-  .input(channelNameSchema)
-  .output(z.custom<Channel>())
+  .route({ method: "POST", path: "/channels", summary: "Create Channel", tags: ["Channel"] })
+  .input(createChannelSchema)
+  .use(requiredWorkspaceAdminMiddleware)
+  .output(channelSummarySchema)
   .handler(async ({ context, input, errors }) => {
-    const limits = await getPlanLimits();
+    const channelCount = await prisma.channel.count({ where: { workspaceId: context.workspace.id } });
 
-    if (limits.maxChannels !== null) {
-      const channelCount = await countWorkspaceChannels(context.workspace.orgCode);
-
-      if (channelCount >= limits.maxChannels) {
-        throw errors.LIMIT_REACHED({
-          message: `Your plan allows up to ${limits.maxChannels} channels. Upgrade to add more.`,
-        });
-      }
+    if (channelCount >= LIMITS.channelsPerWorkspace) {
+      throw errors.BAD_REQUEST({ message: `A workspace can have up to ${LIMITS.channelsPerWorkspace} channels.` });
     }
 
     try {
-      const channel = await prisma.channel.create({
+      return await prisma.channel.create({
         data: {
           name: input.name,
-          workspaceId: context.workspace.orgCode,
+          workspaceId: context.workspace.id,
           createdById: context.user.id,
-          members: {
-            create: { userId: context.user.id },
-          },
+          members: { create: { memberId: context.membership.id } },
         },
+        select: channelSummarySelect,
       });
-
-      return channel;
     } catch (error) {
-      if (uniqueViolation(error)) {
+      if (isNameTaken(error)) {
         throw errors.BAD_REQUEST({ message: "A channel with this name already exists." });
       }
 
-      throw errors.INTERNAL_SERVER_ERROR();
+      throw error;
     }
   });
 
 export const listChannels = base
   .use(requiredAuthMiddleware)
-  .use(requiredWorkspaceMiddleware)
-  .route({
-    method: "GET",
-    path: "/channels",
-    summary: "List Channels",
-    description: "List channels the authenticated user can access in their workspace.",
-    tags: ["Channel"],
-  })
-  .input(z.void())
-  .output(
-    z.object({
-      channels: z.array(channelWithMembers),
-      currentWorkspace: z.custom<KindeOrganization<unknown>>(),
-      members: z.array(z.custom<organization_user>()),
-      isAdmin: z.boolean(),
-    })
-  )
-  .handler(async ({ context }) => {
-    const members = await getWorkspaceMembers(context.workspace.orgCode);
-
-    const isAdmin = isWorkspaceAdmin(findWorkspaceMember(members, context.user.id)?.roles);
-
-    const channels = await prisma.channel.findMany({
-      where: {
-        workspaceId: context.workspace.orgCode,
-        // Admins see every channel; members only see the ones they belong to.
-        ...(isAdmin ? {} : { members: { some: { userId: context.user.id } } }),
-      },
-      orderBy: { createdAt: "desc" },
-      include: { members: { select: { userId: true } } },
-    });
-
-    return {
-      channels,
-      members,
-      isAdmin,
-      currentWorkspace: context.workspace,
-    };
-  });
-
-export const getChannel = base
-  .use(requiredAuthMiddleware)
-  .use(requiredWorkspaceMiddleware)
   .use(standardSecurityMiddleware)
   .use(readSecurityMiddleware)
   .route({
     method: "GET",
-    path: "/channels/:channelId",
-    summary: "Get Channel",
-    description: "Get a channel by its ID.",
-    tags: ["channels"],
+    path: "/channels",
+    summary: "List Channels",
+    description: "List the workspace channels the user can access. Admins see every channel.",
+    tags: ["Channel"],
   })
-  .input(channelIdSchema)
-  .output(
-    z.object({
-      channelName: z.string(),
-      createdById: z.string(),
-      currentUser: z.custom<KindeUser<Record<string, unknown>>>(),
-      isAdmin: z.boolean(),
-      isMember: z.boolean(),
+  .input(workspaceIdSchema)
+  .use(requiredWorkspaceMiddleware)
+  .output(z.array(channelSummarySchema))
+  .handler(({ context }) =>
+    prisma.channel.findMany({
+      where: {
+        workspaceId: context.workspace.id,
+        ...(isWorkspaceAdmin(context.membership.role)
+          ? {}
+          : { members: { some: { memberId: context.membership.id } } }),
+      },
+      select: channelSummarySelect,
+      orderBy: { name: "asc" },
     })
-  )
-  .handler(async ({ context, input, errors }) => {
-    let members: organization_user[];
+  );
 
-    try {
-      members = await getWorkspaceMembers(context.workspace.orgCode);
-    } catch (error) {
-      console.error("[getChannel] failed to load members", error);
-      throw errors.INTERNAL_SERVER_ERROR();
-    }
-
-    const { channel, isAdmin, isMember } = await assertChannelAccess({
-      channelId: input.channelId,
-      workspaceId: context.workspace.orgCode,
-      userId: context.user.id,
-      members,
-    });
-
-    if (!channel || (!isAdmin && !isMember)) {
-      throw errors.NOT_FOUND();
-    }
-
-    return {
-      channelName: channel.name,
-      createdById: channel.createdById,
-      currentUser: context.user,
-      isAdmin,
-      isMember,
-    };
-  });
+export const getChannel = base
+  .use(requiredAuthMiddleware)
+  .use(standardSecurityMiddleware)
+  .use(readSecurityMiddleware)
+  .route({ method: "GET", path: "/channels/:channelId", summary: "Get Channel", tags: ["Channel"] })
+  .input(channelIdSchema)
+  .use(requiredChannelMiddleware)
+  .output(channelSummarySchema.extend({ isAdmin: z.boolean(), isMember: z.boolean() }))
+  .handler(({ context }) => ({
+    id: context.channel.id,
+    name: context.channel.name,
+    createdById: context.channel.createdById,
+    isAdmin: context.isAdmin,
+    isMember: context.isMember,
+  }));
 
 export const updateChannel = base
   .use(requiredAuthMiddleware)
-  .use(requiredWorkspaceAdminMiddleware)
   .use(standardSecurityMiddleware)
   .use(heavyWriteSecurityMiddleware)
-  .route({
-    method: "PUT",
-    path: "/channels/:channelId",
-    summary: "Update Channel",
-    description: "Rename a channel. Only workspace admins can update channels.",
-    tags: ["Channel"],
-  })
+  .route({ method: "PUT", path: "/channels/:channelId", summary: "Rename Channel", tags: ["Channel"] })
   .input(updateChannelSchema)
-  .output(z.custom<Channel>())
+  .use(requiredChannelAdminMiddleware)
+  .output(channelSummarySchema)
   .handler(async ({ context, input, errors }) => {
-    const channel = await loadChannel(input.channelId, context.workspace.orgCode);
-
-    if (!channel) {
-      throw errors.NOT_FOUND();
-    }
-
     try {
       return await prisma.channel.update({
-        where: { id: input.channelId },
+        where: { id: context.channel.id },
         data: { name: input.name },
+        select: channelSummarySelect,
       });
     } catch (error) {
-      if (uniqueViolation(error)) {
+      if (isNameTaken(error)) {
         throw errors.BAD_REQUEST({ message: "A channel with this name already exists." });
       }
 
-      throw errors.INTERNAL_SERVER_ERROR();
+      throw error;
     }
   });
 
 export const deleteChannel = base
   .use(requiredAuthMiddleware)
-  .use(requiredWorkspaceAdminMiddleware)
   .use(standardSecurityMiddleware)
   .use(heavyWriteSecurityMiddleware)
-  .route({
-    method: "DELETE",
-    path: "/channels/:channelId",
-    summary: "Delete Channel",
-    description: "Delete a channel and all of its messages. Only workspace admins can delete channels.",
-    tags: ["Channel"],
-  })
+  .route({ method: "DELETE", path: "/channels/:channelId", summary: "Delete Channel", tags: ["Channel"] })
   .input(channelIdSchema)
+  .use(requiredChannelAdminMiddleware)
   .output(z.void())
-  .handler(async ({ context, input, errors }) => {
-    const channel = await loadChannel(input.channelId, context.workspace.orgCode);
-
-    if (!channel) {
-      throw errors.NOT_FOUND();
-    }
-
-    // Messages and channel members cascade via the schema relations.
-    await prisma.channel.delete({ where: { id: input.channelId } });
+  .handler(async ({ context }) => {
+    // Messages and channel members cascade.
+    await prisma.channel.delete({ where: { id: context.channel.id } });
   });
 
 export const listChannelMembers = base
   .use(requiredAuthMiddleware)
-  .use(requiredWorkspaceMiddleware)
   .use(standardSecurityMiddleware)
   .use(readSecurityMiddleware)
   .route({
@@ -284,175 +183,72 @@ export const listChannelMembers = base
     tags: ["Channel"],
   })
   .input(channelIdSchema)
-  .output(
-    z.object({
-      createdById: z.string(),
-      userIds: z.array(z.string()),
-    })
-  )
-  .handler(async ({ context, input, errors }) => {
-    const channel = await loadChannel(input.channelId, context.workspace.orgCode);
-
-    if (!channel) {
-      throw errors.NOT_FOUND();
-    }
-
-    const memberRows = await prisma.channelMember.findMany({
-      where: { channelId: input.channelId },
-      select: { userId: true },
+  .use(requiredChannelMiddleware)
+  .output(z.object({ createdById: z.string().nullable(), userIds: z.array(z.string()) }))
+  .handler(async ({ context }) => {
+    const members = await prisma.channelMember.findMany({
+      where: { channelId: context.channel.id },
+      select: { member: { select: { userId: true } } },
     });
 
     return {
-      createdById: channel.createdById,
-      userIds: memberRows.map((row) => row.userId),
+      createdById: context.channel.createdById,
+      userIds: members.map(({ member }) => member.userId),
     };
   });
 
 export const updateChannelMembers = base
   .use(requiredAuthMiddleware)
-  .use(requiredWorkspaceAdminMiddleware)
   .use(standardSecurityMiddleware)
   .use(heavyWriteSecurityMiddleware)
   .route({
-    method: "POST",
+    method: "PUT",
     path: "/channels/:channelId/members",
     summary: "Update Channel Members",
-    description: "Replace the set of members that can access a channel. Only workspace admins can do this.",
+    description: "Replace the set of people who can access a channel. The creator always stays.",
     tags: ["Channel"],
   })
   .input(updateChannelMembersSchema)
+  .use(requiredChannelAdminMiddleware)
   .output(z.void())
-  .handler(async ({ context, input, errors }) => {
-    const channel = await loadChannel(input.channelId, context.workspace.orgCode);
+  .handler(async ({ context, input }) => {
+    const { id: channelId, createdById, workspaceId } = context.channel;
+    const userIds = createdById ? [...input.userIds, createdById] : input.userIds;
 
-    if (!channel) {
-      throw errors.NOT_FOUND();
-    }
-
-    let members: organization_user[];
-
-    try {
-      members = await getWorkspaceMembers(context.workspace.orgCode);
-    } catch (error) {
-      console.error("[updateChannelMembers] failed to load members", error);
-      throw errors.INTERNAL_SERVER_ERROR();
-    }
-
-    const workspaceUserIds = new Set(members.map((member) => member.id).filter(Boolean));
-    const targetUserIds = new Set(input.userIds.filter((userId) => workspaceUserIds.has(userId)));
-
-    // The channel creator and workspace admins always keep access.
-    targetUserIds.add(channel.createdById);
-
-    for (const member of members) {
-      if (member.id && isWorkspaceAdmin(member.roles)) {
-        targetUserIds.add(member.id);
-      }
-    }
+    // Looking members up by workspace drops anyone who doesn't belong to it.
+    const members = await prisma.member.findMany({
+      where: { organizationId: workspaceId, userId: { in: userIds } },
+      select: { id: true },
+    });
+    const memberIds = members.map(({ id }) => id);
 
     await prisma.$transaction([
-      prisma.channelMember.deleteMany({
-        where: { channelId: input.channelId, userId: { notIn: [...targetUserIds] } },
-      }),
+      prisma.channelMember.deleteMany({ where: { channelId, memberId: { notIn: memberIds } } }),
       prisma.channelMember.createMany({
-        data: [...targetUserIds].map((userId) => ({ channelId: input.channelId, userId })),
+        data: memberIds.map((memberId) => ({ channelId, memberId })),
         skipDuplicates: true,
       }),
     ]);
   });
 
-export const addChannelMember = base
-  .use(requiredAuthMiddleware)
-  .use(requiredWorkspaceAdminMiddleware)
-  .use(standardSecurityMiddleware)
-  .use(heavyWriteSecurityMiddleware)
-  .route({
-    method: "POST",
-    path: "/channels/:channelId/members/add",
-    summary: "Add Channel Member",
-    tags: ["Channel"],
-  })
-  .input(addChannelMemberSchema)
-  .output(z.void())
-  .handler(async ({ context, input, errors }) => {
-    const channel = await loadChannel(input.channelId, context.workspace.orgCode);
-
-    if (!channel) {
-      throw errors.NOT_FOUND();
-    }
-
-    const members = await getWorkspaceMembers(context.workspace.orgCode);
-
-    if (!findWorkspaceMember(members, input.userId)) {
-      throw errors.BAD_REQUEST({ message: "This person is not a member of the workspace." });
-    }
-
-    await prisma.channelMember.createMany({
-      data: [{ channelId: input.channelId, userId: input.userId }],
-      skipDuplicates: true,
-    });
-  });
-
-export const removeChannelMember = base
-  .use(requiredAuthMiddleware)
-  .use(requiredWorkspaceAdminMiddleware)
-  .use(standardSecurityMiddleware)
-  .use(heavyWriteSecurityMiddleware)
-  .route({
-    method: "POST",
-    path: "/channels/:channelId/members/remove",
-    summary: "Remove Channel Member",
-    tags: ["Channel"],
-  })
-  .input(removeChannelMemberSchema)
-  .output(z.void())
-  .handler(async ({ context, input, errors }) => {
-    const channel = await loadChannel(input.channelId, context.workspace.orgCode);
-
-    if (!channel) {
-      throw errors.NOT_FOUND();
-    }
-
-    if (input.userId === channel.createdById) {
-      throw errors.BAD_REQUEST({ message: "The channel creator cannot be removed from the channel." });
-    }
-
-    await prisma.channelMember.deleteMany({
-      where: { channelId: input.channelId, userId: input.userId },
-    });
-  });
-
 export const leaveChannel = base
   .use(requiredAuthMiddleware)
-  .use(requiredWorkspaceMiddleware)
   .use(standardSecurityMiddleware)
   .use(heavyWriteSecurityMiddleware)
-  .route({
-    method: "POST",
-    path: "/channels/:channelId/leave",
-    summary: "Leave Channel",
-    tags: ["Channel"],
-  })
+  .route({ method: "POST", path: "/channels/:channelId/leave", summary: "Leave Channel", tags: ["Channel"] })
   .input(channelIdSchema)
+  .use(requiredChannelMiddleware)
   .output(z.void())
-  .handler(async ({ context, input, errors }) => {
-    const channel = await loadChannel(input.channelId, context.workspace.orgCode);
-
-    if (!channel) {
-      throw errors.NOT_FOUND();
-    }
-
-    const members = await getWorkspaceMembers(context.workspace.orgCode);
-
-    if (isWorkspaceAdmin(findWorkspaceMember(members, context.user.id)?.roles)) {
+  .handler(async ({ context, errors }) => {
+    if (context.isAdmin) {
       throw errors.BAD_REQUEST({ message: "Admins always have access to every channel and cannot leave one." });
     }
 
-    if (input.channelId === channel.createdById) {
+    if (context.channel.createdById === context.user.id) {
       throw errors.BAD_REQUEST({ message: "The channel creator cannot leave the channel." });
     }
 
     await prisma.channelMember.deleteMany({
-      where: { channelId: input.channelId, userId: context.user.id },
+      where: { channelId: context.channel.id, memberId: context.memberId },
     });
   });

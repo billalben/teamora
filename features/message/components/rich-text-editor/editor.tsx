@@ -3,32 +3,22 @@
 import { useEditor, EditorContent } from "@tiptap/react";
 import { editorExtensions } from "@/lib/rich-text/extensions";
 import { MenuBar } from "./menu-bar";
-import { ReactNode } from "react";
+import type { ReactNode } from "react";
+import type { RichText } from "@/schemas/message";
 
 type RichTextEditorProps = {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  field: any;
+  /** Initial document. The editor owns it afterwards; remount to replace it. */
+  value: RichText;
+  onChange: (value: RichText) => void;
   sendButton: ReactNode;
   footerLeft?: ReactNode;
 };
 
-export function RichTextEditor({ field, sendButton, footerLeft }: RichTextEditorProps) {
+export function RichTextEditor({ value, onChange, sendButton, footerLeft }: RichTextEditorProps) {
   const editor = useEditor({
     extensions: editorExtensions,
-    content: (() => {
-      if (!field?.value) return "";
-
-      try {
-        return JSON.parse(field.value);
-      } catch {
-        return "";
-      }
-    })(),
-    onUpdate: ({ editor }) => {
-      if (field?.onChange) {
-        field.onChange(JSON.stringify(editor.getJSON()));
-      }
-    },
+    content: value,
+    onUpdate: ({ editor }) => onChange(editor.getJSON() as RichText),
     // Don't render immediately on the server to avoid SSR issues
     immediatelyRender: false,
     editorProps: {

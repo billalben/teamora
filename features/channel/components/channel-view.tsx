@@ -3,16 +3,18 @@
 import * as React from "react";
 import { useParams, useRouter } from "next/navigation";
 import { usePanelRef, type PanelSize } from "react-resizable-panels";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { useChatLayout } from "@/features/workspace/providers/chat-layout-provider";
+import { Button } from "@/components/ui/button";
 import { orpc } from "@/lib/orpc";
+import { isDefinedError } from "@orpc/client";
 import { ChannelRealtimeProvider } from "@/features/channel/providers/channel-realtime-provider";
 import { ThreadProvider, useThread } from "@/features/thread/providers/thread-provider";
 
 import { ChannelHeader } from "@/features/channel/components/channel-header";
-import { MessageInputForm } from "@/features/message/components/message-input-form";
+import { MessageComposer } from "@/features/message/components/message-composer";
 import { MessagesList } from "@/features/message/components/messages-list";
 import { ThreadSheet } from "@/features/thread/components/thread-sheet";
 import { ThreadSidebar } from "@/features/thread/components/thread-sidebar";
@@ -24,29 +26,20 @@ function ChannelPageMain({ channelId }: { channelId: string }) {
   const { isMobile } = useChatLayout();
   const threadPanelRef = usePanelRef();
   const router = useRouter();
-  const queryClient = useQueryClient();
-  const workspaceParams = useParams<{ workspaceId: string }>();
+  const { workspaceId } = useParams<{ workspaceId: string }>();
 
-  const { data, isError } = useQuery(
+  const { data, error, refetch } = useQuery(
     orpc.channel.get.queryOptions({
       input: { channelId },
     })
   );
 
-  // When the user can't access this channel (e.g. an old URL after being
-  // removed), send them to the first channel they can access.
+  const isUnavailable = isDefinedError(error) && error.code === "NOT_FOUND";
+
+  // The channel was deleted or the user was removed from it: go to another one.
   React.useEffect(() => {
-    if (!isError) return;
-
-    const list = queryClient.getQueryData<{ channels: { id: string }[] }>(orpc.channel.list.queryKey());
-    const fallback = list?.channels.find((channel) => channel.id !== channelId);
-
-    router.replace(
-      fallback
-        ? `/workspace/${workspaceParams.workspaceId}/channel/${fallback.id}`
-        : `/workspace/${workspaceParams.workspaceId}`
-    );
-  }, [isError, router, queryClient, channelId, workspaceParams.workspaceId]);
+    if (isUnavailable) router.replace(`/workspace/${workspaceId}`);
+  }, [isUnavailable, router, workspaceId]);
 
   const handleThreadResize = React.useCallback(
     (panelSize: PanelSize) => {
@@ -79,20 +72,29 @@ function ChannelPageMain({ channelId }: { channelId: string }) {
     }
   }, [isThreadOpen, isMobile, threadPanelRef]);
 
-  if (isError) {
-    return <p>error</p>;
+  if (isUnavailable) return null;
+
+  if (error && !data) {
+    return (
+      <div className="grid h-full place-content-center justify-items-center gap-3 text-sm text-muted-foreground">
+        <p>We couldn&apos;t load this channel.</p>
+        <Button variant="outline" size="sm" onClick={() => refetch()}>
+          Try again
+        </Button>
+      </div>
+    );
   }
 
   const chatColumn = (
     <div className="flex h-full min-h-0 flex-col">
-      <ChannelHeader channelName={data?.channelName} isAdmin={data?.isAdmin} isMember={data?.isMember} />
+      <ChannelHeader channelId={channelId} channelName={data?.name} isAdmin={data?.isAdmin} isMember={data?.isMember} />
 
       <div className="my-2 mb-4 flex-1 overflow-hidden">
         <MessagesList />
       </div>
 
       <div className="border-t bg-background p-4">
-        <MessageInputForm channelId={channelId} user={data?.currentUser} />
+        <MessageComposer channelId={channelId} />
       </div>
     </div>
   );

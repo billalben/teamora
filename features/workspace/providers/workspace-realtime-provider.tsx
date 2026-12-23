@@ -1,15 +1,17 @@
 "use client";
 
-import { PresenceMessageSchema, RealtimeEvent, RealtimeEventSchema, User } from "@/schemas/realtime";
+import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
+import usePartySocket from "partysocket/react";
+import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
+import { useCurrentUser } from "@/features/auth/providers/current-user-provider";
 import { env } from "@/lib/env";
 import { orpc } from "@/lib/orpc";
-import { getWorkspaceDepartureHref } from "@/lib/workspace";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import usePartySocket from "partysocket/react";
-import { createContext, ReactNode, useContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PresenceMessageSchema, type RealtimeEvent, RealtimeEventSchema } from "@/schemas/realtime";
+import type { PublicUser } from "@/schemas/user";
 
 type WorkspaceRealtimeContextValue = {
-  onlineUsers: User[];
+  onlineUserIds: ReadonlySet<string>;
   sendEvent: (event: RealtimeEvent) => void;
 };
 
@@ -21,54 +23,78 @@ type WorkspaceRealtimeProviderProps = {
 };
 
 /**
- * Single websocket connection for the `workspace-${workspaceId}` room. Carries
- * online presence and workspace-scoped membership events (who joined, left or
- * was removed). Membership events invalidate the member lists and, when the
- * affected user is the current one, navigate them out of the workspace.
+ * One connection per workspace, for online presence and for changes to its
+ * members and channels. Events only say what changed; the data is refetched,
+ * so everyone sees what the server allows them to see.
  */
 export function WorkspaceRealtimeProvider({ workspaceId, children }: WorkspaceRealtimeProviderProps) {
+  const router = useRouter();
   const queryClient = useQueryClient();
-  const [onlineUsers, setOnlineUsers] = useState<User[]>([]);
+  const { id, name, image } = useCurrentUser();
+  const [onlineUserIds, setOnlineUserIds] = useState<ReadonlySet<string>>(new Set());
 
-  const { data: workspaceData } = useQuery(orpc.workspace.list.queryOptions());
+  const refreshWorkspaces = () => queryClient.invalidateQueries({ queryKey: orpc.workspace.list.key() });
+  const refreshMembers = () => queryClient.invalidateQueries({ queryKey: orpc.workspace.member.key() });
+  const refreshChannels = () => {
+    void queryClient.invalidateQueries({ queryKey: orpc.channel.list.key() });
+    void queryClient.invalidateQueries({ queryKey: orpc.channel.get.key() });
+  };
 
-  const currentUser = useMemo<User | null>(() => {
-    const user = workspaceData?.user;
+  const exitWorkspace = () => {
+    void refreshWorkspaces();
+    router.replace("/workspace");
+  };
 
-    if (!user?.id) {
-      return null;
+  const handlePresence = (users: PublicUser[]) => {
+    setOnlineUserIds(new Set(users.map((user) => user.id)));
+
+    // Someone we don't know is online, so they have just joined.
+    const members = queryClient.getQueryData(orpc.workspace.member.list.queryKey({ input: { workspaceId } }));
+
+    if (members && users.some((user) => !members.some((member) => member.id === user.id))) {
+      void refreshMembers();
     }
+  };
 
-    return {
-      id: user.id,
-      email: user.email,
-      full_name: user.given_name,
-      picture: user.picture,
-    };
-  }, [workspaceData]);
+  const handleEvent = (event: RealtimeEvent) => {
+    switch (event.type) {
+      case "member:left":
+      case "member:removed":
+        if (event.payload.userId === id) {
+          exitWorkspace();
+        } else {
+          void refreshMembers();
+        }
+        break;
 
-  const currentUserRef = useRef<User | null>(null);
+      case "member:joined":
+        void refreshMembers();
+        break;
 
-  useEffect(() => {
-    currentUserRef.current = currentUser;
-  }, [currentUser]);
+      case "member:updated":
+        void refreshMembers();
+        if (event.payload.userId === id) {
+          void refreshWorkspaces();
+          refreshChannels();
+        }
+        break;
 
-  const invalidateMemberQueries = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: orpc.workspace.member.list.queryKey() });
-    queryClient.invalidateQueries({ queryKey: orpc.channel.list.queryKey() });
-    queryClient.invalidateQueries({ queryKey: orpc.workspace.member.activity.queryKey({ input: {} }) });
-  }, [queryClient]);
+      case "workspace:updated":
+        void refreshWorkspaces();
+        break;
 
-  const invalidateChannelQueries = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: orpc.channel.list.queryKey() });
-  }, [queryClient]);
+      case "workspace:deleted":
+        exitWorkspace();
+        break;
 
-  const redirectAfterDeparture = useCallback(() => {
-    const cached = queryClient.getQueryData<{ workspaces: { id: string }[] }>(orpc.workspace.list.queryKey());
-    const remainingOrgCodes = cached?.workspaces.map((workspace) => workspace.id) ?? [];
-
-    window.location.assign(getWorkspaceDepartureHref({ leftOrgCode: workspaceId, remainingOrgCodes }));
-  }, [queryClient, workspaceId]);
+      case "channel:created":
+      case "channel:updated":
+      case "channel:deleted":
+      case "channel:access:changed":
+        refreshChannels();
+        break;
+    }
+  };
 
   const socket = usePartySocket({
     host: env.NEXT_PUBLIC_PARTYKIT_HOST,
@@ -76,92 +102,38 @@ export function WorkspaceRealtimeProvider({ workspaceId, children }: WorkspaceRe
     party: "chat",
 
     onOpen() {
-      const user = currentUserRef.current;
-
-      if (user) {
-        socket.send(JSON.stringify({ type: "add-user", payload: user }));
-      }
+      socket.send(JSON.stringify({ type: "add-user", payload: { id, name, image } }));
     },
 
-    onMessage(event) {
-      try {
-        const parsed = JSON.parse(event.data);
+    onMessage({ data }) {
+      const message = parseJson(data);
+      const presence = PresenceMessageSchema.safeParse(message);
 
-        const presence = PresenceMessageSchema.safeParse(parsed);
-
-        if (presence.success) {
-          if (presence.data.type === "presence") {
-            setOnlineUsers(presence.data.payload.users);
-          }
-
-          return;
-        }
-
-        const realtimeEvent = RealtimeEventSchema.safeParse(parsed);
-
-        if (!realtimeEvent.success) {
-          return;
-        }
-
-        const membership = realtimeEvent.data;
-
-        if (
-          membership.type === "member:joined" ||
-          membership.type === "member:left" ||
-          membership.type === "member:removed"
-        ) {
-          invalidateMemberQueries();
-
-          if (membership.payload.userId === currentUserRef.current?.id) {
-            redirectAfterDeparture();
-          }
-
-          return;
-        }
-
-        if (
-          membership.type === "channel:created" ||
-          membership.type === "channel:updated" ||
-          membership.type === "channel:deleted"
-        ) {
-          invalidateChannelQueries();
-
-          return;
-        }
-
-        if (membership.type === "channel:access:changed") {
-          invalidateChannelQueries();
-        }
-      } catch (error) {
-        console.error("failed to parse workspace realtime message: ", error);
+      if (presence.success) {
+        if (presence.data.type === "presence") handlePresence(presence.data.payload.users);
+        return;
       }
-    },
 
-    onError(error) {
-      console.error("workspace websocket error: ", error);
+      const event = RealtimeEventSchema.safeParse(message);
+
+      if (event.success) handleEvent(event.data);
     },
   });
 
-  // The socket can open before the current user is loaded, so announce presence
-  // again once we know who the user is.
-  useEffect(() => {
-    if (!currentUser || socket.readyState !== WebSocket.OPEN) {
-      return;
-    }
-
-    socket.send(JSON.stringify({ type: "add-user", payload: currentUser }));
-  }, [currentUser, socket]);
-
-  const value = useMemo<WorkspaceRealtimeContextValue>(() => {
-    return {
-      onlineUsers,
-      sendEvent: (event) => {
-        socket.send(JSON.stringify(event));
-      },
-    };
-  }, [onlineUsers, socket]);
+  const value = useMemo<WorkspaceRealtimeContextValue>(
+    () => ({ onlineUserIds, sendEvent: (event) => socket.send(JSON.stringify(event)) }),
+    [onlineUserIds, socket]
+  );
 
   return <WorkspaceRealtimeContext.Provider value={value}>{children}</WorkspaceRealtimeContext.Provider>;
+}
+
+function parseJson(data: string): unknown {
+  try {
+    return JSON.parse(data);
+  } catch {
+    return null;
+  }
 }
 
 export function useWorkspaceRealtime(): WorkspaceRealtimeContextValue {

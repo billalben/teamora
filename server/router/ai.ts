@@ -1,15 +1,16 @@
-import { aiSecurityMiddleware } from "@/server/middlewares/security";
-import z from "zod";
-import { requiredAuthMiddleware } from "@/server/middlewares/auth";
-import { base } from "@/server/middlewares/base";
-import { requiredWorkspaceMiddleware } from "@/server/middlewares/workspace";
-import { prisma } from "@/server/prisma";
-import { jsonToMarkdown } from "@/lib/rich-text/json-to-md";
-import { streamText } from "ai";
-
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { streamToEventIterator } from "@orpc/server";
+import { streamText } from "ai";
+import { z } from "zod";
 import { env } from "@/lib/env";
+import { isRichTextEmpty } from "@/lib/rich-text/is-empty";
+import { jsonToMarkdown } from "@/lib/rich-text/json-to-md";
+import { messageContentSchema, messageIdSchema, type RichText } from "@/schemas/message";
+import { requiredAuthMiddleware } from "@/server/middlewares/auth";
+import { base } from "@/server/middlewares/base";
+import { aiSecurityMiddleware } from "@/server/middlewares/security";
+import { prisma } from "@/server/prisma";
+import { getAccessibleMessage } from "@/server/services/channel-access";
 
 const openrouter = createOpenRouter({
   apiKey: env.LLM_KEY,
@@ -19,7 +20,7 @@ const model = openrouter.chat(env.LLM_MODEL);
 
 export const generateThreadSummary = base
   .use(requiredAuthMiddleware)
-  .use(requiredWorkspaceMiddleware)
+  .use(aiSecurityMiddleware)
   .route({
     method: "GET",
     path: "/ai/thread/summary",
@@ -27,72 +28,33 @@ export const generateThreadSummary = base
     description: "Generate a summary for a thread.",
     tags: ["AI"],
   })
-  .input(z.object({ messageId: z.string() }))
+  .input(messageIdSchema)
   .handler(async ({ input, context, errors }) => {
-    const baseMessage = await prisma.message.findFirst({
-      where: {
-        id: input.messageId,
-        channel: { workspaceId: context.workspace.orgCode },
-      },
-      select: { id: true, channelId: true, threadId: true },
+    const message = await getAccessibleMessage(context.user.id, input.messageId);
+
+    if (!message) {
+      throw errors.NOT_FOUND();
+    }
+
+    const threadId = message.threadId ?? message.id;
+
+    // Deleted messages must never reach the model.
+    const thread = await prisma.message.findMany({
+      where: { OR: [{ id: threadId }, { threadId }], deletedAt: null },
+      select: { content: true, createdAt: true, author: { select: { name: true } } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
 
-    if (!baseMessage) {
-      throw errors.NOT_FOUND(); // base message not found
+    if (thread.length === 0) {
+      throw errors.BAD_REQUEST({ message: "There is nothing left to summarize in this thread." });
     }
 
-    const parentId = baseMessage.threadId ?? baseMessage.id;
-
-    const parent = await prisma.message.findFirst({
-      where: {
-        id: parentId,
-        channel: { workspaceId: context.workspace.orgCode },
-      },
-      select: {
-        id: true,
-        content: true,
-        createdAt: true,
-        authorId: true,
-        authorName: true,
-        authorAvatarUrl: true,
-        replies: {
-          orderBy: [{ createdAt: "desc" }],
-          select: {
-            id: true,
-            content: true,
-            createdAt: true,
-            authorId: true,
-            authorName: true,
-            authorAvatarUrl: true,
-          },
-        },
-      },
-    });
-
-    if (!parent) {
-      throw errors.NOT_FOUND(); // parent message not found
-    }
-
-    const replies = parent.replies.slice().reverse(); // reverse to get chronological order
-
-    const parentText = jsonToMarkdown(parent.content);
-
-    const lines = [];
-
-    lines.push(`Thread root ${parent.authorName} - ${parent.createdAt}`);
-    lines.push(parentText);
-
-    if (replies.length > 0) {
-      lines.push("\nReplies");
-
-      for (const reply of replies) {
-        const replyText = jsonToMarkdown(reply.content);
-        lines.push(`\n${reply.authorName} - ${reply.createdAt}`);
-        lines.push(replyText);
-      }
-    }
-
-    const compiled = lines.join("\n");
+    const compiled = thread
+      .map(
+        ({ author, createdAt, content }) =>
+          `${author.name} - ${createdAt.toISOString()}\n${jsonToMarkdown(content as RichText)}`
+      )
+      .join("\n\n");
 
     const system = [
       `
@@ -164,7 +126,6 @@ Before responding, verify that:
 
 export const generateCompose = base
   .use(requiredAuthMiddleware)
-  .use(requiredWorkspaceMiddleware)
   .use(aiSecurityMiddleware)
   .route({
     method: "POST",
@@ -173,7 +134,13 @@ export const generateCompose = base
     description: "Generate a compose message.",
     tags: ["AI"],
   })
-  .input(z.object({ content: z.string() }))
+  .input(
+    z.object({
+      content: messageContentSchema.refine((content) => !isRichTextEmpty(content), {
+        message: "Write something first.",
+      }),
+    })
+  )
   .handler(({ input }) => {
     const markdown = jsonToMarkdown(input.content);
 

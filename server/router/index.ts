@@ -1,43 +1,46 @@
-import { createWorkspaces, listWorkspaces } from "./workspace";
+import { generateCompose, generateThreadSummary } from "./ai";
+import { deleteUpload } from "./attachment";
 import {
-  addChannelMember,
   createChannel,
   deleteChannel,
   getChannel,
   leaveChannel,
-  listChannels,
   listChannelMembers,
-  removeChannelMember,
+  listChannels,
   updateChannel,
   updateChannelMembers,
 } from "./channel";
+import { acceptInvitation, cancelInvitation, createInvitation, listInvitations } from "./invitation";
+import { leaveWorkspace, listActivity, listMembers, removeMember, updateMemberRole } from "./member";
 import {
   createMessage,
   deleteMessage,
-  restoreMessage,
   listMessages,
-  updateMessage,
   listThreadReplies,
+  restoreMessage,
   toggleMessageReaction,
+  updateMessage,
 } from "./message";
-import { deleteUpload } from "./attachment";
-import { inviteMember, leaveWorkspace, listActivity, listMembers, removeMember } from "./member";
-import { generateCompose, generateThreadSummary } from "./ai";
-import { getPlan } from "./plan";
+import { createWorkspace, deleteWorkspace, listWorkspaces, updateWorkspace } from "./workspace";
 
 export const router = {
-  plan: {
-    get: getPlan,
-  },
   workspace: {
     list: listWorkspaces,
-    create: createWorkspaces,
+    create: createWorkspace,
+    update: updateWorkspace,
+    delete: deleteWorkspace,
     member: {
       list: listMembers,
-      invite: inviteMember,
+      updateRole: updateMemberRole,
       remove: removeMember,
       leave: leaveWorkspace,
       activity: listActivity,
+    },
+    invitation: {
+      list: listInvitations,
+      create: createInvitation,
+      cancel: cancelInvitation,
+      accept: acceptInvitation,
     },
   },
   channel: {
@@ -48,8 +51,6 @@ export const router = {
     delete: deleteChannel,
     member: {
       list: listChannelMembers,
-      add: addChannelMember,
-      remove: removeChannelMember,
       update: updateChannelMembers,
     },
     leave: leaveChannel,

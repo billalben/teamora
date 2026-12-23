@@ -1,128 +1,66 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useParams } from "next/navigation";
-import { EmojiReaction } from "./emoji-reaction";
-import { orpc } from "@/lib/orpc";
-import { InfiniteMessages, messageListInfiniteKey, threadMessagesKey } from "@/lib/query/message-keys";
-import { setMessageReactions, toggleMessageReaction, type ThreadMessages } from "@/lib/query/message-cache";
-import { useChannelRealtime } from "@/features/channel/providers/channel-realtime-provider";
+import { useMemo } from "react";
 import { toast } from "sonner";
-import { GroupReactionSchemaType } from "@/schemas/message";
 import { Button } from "@/components/ui/button";
+import { useCurrentUser } from "@/features/auth/providers/current-user-provider";
+import { useChannelRealtime } from "@/features/channel/providers/channel-realtime-provider";
+import { groupReactions } from "@/features/message/lib/group-reactions";
+import { orpc } from "@/lib/orpc";
+import { snapshotMessages, toggleReaction, updateMessage } from "@/lib/query/message-cache";
 import { cn } from "@/lib/utils";
+import type { Message } from "@/schemas/message";
+import { EmojiReaction } from "./emoji-reaction";
 
-type ReactionsBarProps = {
-  messageId: string;
-  userId: string;
-  reactions: GroupReactionSchemaType[];
-  context: { type: "thread" | "channel"; threadId: string };
-};
-
-export function ReactionsBar({ messageId, userId, reactions, context }: ReactionsBarProps) {
-  const params = useParams<{ channelId: string }>();
-  const channelId = params.channelId;
-
+export function ReactionsBar({ message }: { message: Message }) {
   const queryClient = useQueryClient();
+  const { id: userId } = useCurrentUser();
   const { sendEvent } = useChannelRealtime();
+  const groups = useMemo(() => groupReactions(message.reactions, userId), [message.reactions, userId]);
 
-  const threadId = context.type === "thread" ? context.threadId : null;
-
-  const toggleReactionMutation = useMutation(
+  const toggleMutation = useMutation(
     orpc.message.reaction.toggle.mutationOptions({
-      onMutate: async (variables) => {
-        const channelKey = messageListInfiniteKey(channelId);
-        const threadKey = threadId ? threadMessagesKey(threadId) : null;
+      onMutate: async ({ emoji }) => {
+        const rollback = await snapshotMessages(queryClient, message);
 
-        await Promise.all([
-          queryClient.cancelQueries({ queryKey: channelKey }),
-          threadKey ? queryClient.cancelQueries({ queryKey: threadKey }) : Promise.resolve(),
-        ]);
+        updateMessage(queryClient, message, (current) => ({
+          ...current,
+          reactions: toggleReaction(current.reactions, emoji, userId),
+        }));
 
-        const previousChannel = queryClient.getQueryData<InfiniteMessages>(channelKey);
-        const previousThread = threadKey ? queryClient.getQueryData<ThreadMessages>(threadKey) : undefined;
-
-        toggleMessageReaction(queryClient, {
-          channelId,
-          threadId,
-          messageId: variables.messageId,
-          emoji: variables.emoji,
-          userId,
-        });
-
-        return { previousChannel, previousThread, channelKey, threadKey };
+        return { rollback };
       },
-      onError: (_error, _variables, context_) => {
-        if (context_) {
-          if (context_.previousChannel) {
-            queryClient.setQueryData(context_.channelKey, context_.previousChannel);
-          } else {
-            queryClient.removeQueries({ queryKey: context_.channelKey });
-          }
-
-          if (context_.threadKey) {
-            if (context_.previousThread) {
-              queryClient.setQueryData(context_.threadKey, context_.previousThread);
-            } else {
-              queryClient.removeQueries({ queryKey: context_.threadKey });
-            }
-          }
-        }
-
+      onError: (_error, _variables, context) => {
+        context?.rollback();
         toast.error("Failed to update reaction");
       },
-      onSuccess: (data, variables) => {
-        setMessageReactions(queryClient, {
-          channelId,
-          threadId,
-          messageId: data.messageId,
-          messageReactions: data.messageReactions,
-        });
-
-        sendEvent({
-          type: "reaction:updated",
-          payload: {
-            messageId: data.messageId,
-            threadId,
-            messageReactions: data.messageReactions,
-          },
-        });
-
-        toast.success(
-          data.messageReactions.some((reaction) => reaction.emoji === variables.emoji && reaction.userId === userId)
-            ? "Reaction added"
-            : "Reaction removed"
-        );
+      onSuccess: ({ messageId, reactions }) => {
+        updateMessage(queryClient, message, (current) => ({ ...current, reactions }));
+        sendEvent({ type: "reaction:updated", payload: { messageId, threadId: message.threadId, reactions } });
       },
     })
   );
 
-  const handleEmojiSelect = (emoji: string) => {
-    toggleReactionMutation.mutate({
-      messageId: messageId,
-      emoji: emoji,
-    });
-  };
+  const toggle = (emoji: string) => toggleMutation.mutate({ messageId: message.id, emoji });
 
   return (
-    <div className="mt-1 flex items-center gap-1">
-      {reactions.map((reaction) => (
+    <div className="mt-1 flex flex-wrap items-center gap-1">
+      {groups.map(({ emoji, count, reactedByMe }) => (
         <Button
-          key={reaction.emoji}
+          key={emoji}
           variant="ghost"
           type="button"
-          className={cn(
-            "flex items-center gap-2 text-xs",
-            reaction.reactedByMe && "bg-primary/10 border border-primary/20"
-          )}
-          onClick={() => handleEmojiSelect(reaction.emoji)}
+          aria-pressed={reactedByMe}
+          className={cn("flex items-center gap-2 text-xs", reactedByMe && "border border-primary/20 bg-primary/10")}
+          onClick={() => toggle(emoji)}
         >
-          <span className="text-sm">{reaction.emoji}</span>
-          <span className="text-sm">{reaction.count}</span>
+          <span className="text-sm">{emoji}</span>
+          <span className="text-sm">{count}</span>
         </Button>
       ))}
 
-      <EmojiReaction onSelectEmoji={handleEmojiSelect} />
+      <EmojiReaction onSelectEmoji={toggle} />
     </div>
   );
 }

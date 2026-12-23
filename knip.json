@@ -4,6 +4,5 @@
   "entry": ["components/ui/{avatar,command,kbd,scroll-area,tabs}.tsx"],
   "ignoreIssues": {
     "components/ui/**": ["exports", "types"]
-  },
-  "ignoreDependencies": ["@prisma/client", "pg", "@types/pg"]
+  }
 }

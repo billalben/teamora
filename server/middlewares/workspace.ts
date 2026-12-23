@@ -1,77 +1,50 @@
-import { KindeOrganization, KindeUser } from "@kinde-oss/kinde-auth-nextjs";
+import { isWorkspaceAdmin, workspaceRoleSchema } from "@/schemas/member";
+import type { CurrentUser } from "@/schemas/user";
+import { prisma } from "@/server/prisma";
 import { base } from "./base";
-import { getKindeServerSession } from "@kinde-oss/kinde-auth-nextjs/server";
-import { init, organization_user, Organizations } from "@kinde/management-api-js";
-import { isWorkspaceAdmin } from "@/schemas/member";
 
-export const requiredWorkspaceMiddleware = base
-  .$context<{ workspace?: KindeOrganization<unknown | null> }>()
-  .middleware(async ({ context, next, errors }) => {
-    const workspace = context.workspace ?? (await getWorkspace());
+const workspaceBase = base.$context<{ user: CurrentUser }>();
 
-    if (!workspace) {
-      throw errors.FORBIDDEN();
-    }
-
-    return next({
-      context: { workspace },
-    });
+async function findMembership(workspaceId: string, userId: string) {
+  const membership = await prisma.member.findUnique({
+    where: { organizationId_userId: { organizationId: workspaceId, userId } },
+    select: { id: true, role: true, organization: { select: { id: true, name: true } } },
   });
 
-async function getWorkspace() {
-  const { getOrganization } = getKindeServerSession();
+  if (!membership) return null;
 
-  const organization = await getOrganization();
-
-  return organization;
+  return {
+    workspace: membership.organization,
+    membership: { id: membership.id, role: workspaceRoleSchema.parse(membership.role) },
+  };
 }
 
-export async function getWorkspaceMembers(orgCode: string): Promise<organization_user[]> {
-  init();
+/** Requires the user to belong to the workspace named in the input. */
+export const requiredWorkspaceMiddleware = workspaceBase.middleware(
+  async ({ context, next, errors }, input: { workspaceId: string }) => {
+    const access = await findMembership(input.workspaceId, context.user.id);
 
-  const { organization_users } = await Organizations.getOrganizationUsers({
-    orgCode,
-    sort: "name_asc",
-  });
-
-  return organization_users ?? [];
-}
-
-export function findWorkspaceMember(members: organization_user[], userId: string) {
-  return members.find((member) => member.id === userId);
-}
-
-/**
- * Requires the authenticated user to be an admin (or owner) of the active
- * workspace. Must be used after `requiredAuthMiddleware`. Resolves the
- * workspace itself and forwards it on the context.
- */
-export const requiredWorkspaceAdminMiddleware = base
-  .$context<{
-    workspace?: KindeOrganization<unknown | null>;
-    user?: KindeUser<Record<string, unknown>>;
-  }>()
-  .middleware(async ({ context, next, errors }) => {
-    const workspace = context.workspace ?? (await getWorkspace());
-
-    if (!workspace || !context.user) {
-      throw errors.FORBIDDEN();
+    if (!access) {
+      throw errors.NOT_FOUND({ message: "This workspace doesn't exist or you don't have access to it." });
     }
 
-    let members: organization_user[];
+    return next({ context: access });
+  }
+);
 
-    try {
-      members = await getWorkspaceMembers(workspace.orgCode);
-    } catch (error) {
-      console.error("[workspace-admin] failed to load members", error);
-      throw errors.INTERNAL_SERVER_ERROR();
+/** Requires the user to be an owner or admin of the workspace named in the input. */
+export const requiredWorkspaceAdminMiddleware = workspaceBase.middleware(
+  async ({ context, next, errors }, input: { workspaceId: string }) => {
+    const access = await findMembership(input.workspaceId, context.user.id);
+
+    if (!access) {
+      throw errors.NOT_FOUND({ message: "This workspace doesn't exist or you don't have access to it." });
     }
 
-    const member = findWorkspaceMember(members, context.user.id);
-
-    if (!isWorkspaceAdmin(member?.roles)) {
+    if (!isWorkspaceAdmin(access.membership.role)) {
       throw errors.FORBIDDEN({ message: "Only workspace admins can perform this action." });
     }
 
-    return next({ context: { workspace } });
-  });
+    return next({ context: access });
+  }
+);

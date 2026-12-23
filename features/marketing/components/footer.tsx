@@ -2,8 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { RegisterLink, LoginLink } from "@kinde-oss/kinde-auth-nextjs/components";
-import { useKindeBrowserClient } from "@kinde-oss/kinde-auth-nextjs";
+import { authClient } from "@/lib/auth-client";
 import ThemeToggle from "@/components/ui/theme-toggle";
 
 const productLinks = [
@@ -21,8 +20,8 @@ const resourceLinks = [
 const linkClass = "text-muted-foreground hover:text-foreground w-fit text-sm duration-150";
 
 export function Footer() {
-  const { getUser } = useKindeBrowserClient();
-  const user = getUser();
+  const { data: session } = authClient.useSession();
+  const user = session?.user;
 
   return (
     <footer className="bg-background border-t">
@@ -67,10 +66,12 @@ export function Footer() {
               </Link>
             ) : (
               <>
-                <RegisterLink className={linkClass} authUrlParams={{ is_create_org: "true" }}>
+                <Link href="/sign-up" className={linkClass}>
                   Get started
-                </RegisterLink>
-                <LoginLink className={linkClass}>Log in</LoginLink>
+                </Link>
+                <Link href="/sign-in" className={linkClass}>
+                  Sign in
+                </Link>
               </>
             )}
           </div>

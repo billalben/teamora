@@ -1,24 +1,17 @@
-import type { GroupReactionSchemaType } from "@/schemas/message";
+import type { Reaction } from "@/schemas/message";
 
-export function groupReactions(
-  reactions: { emoji: string; userId: string }[],
-  userId: string
-): GroupReactionSchemaType[] {
-  const map = new Map<string, { count: number; reactedByMe: boolean }>();
+export type ReactionGroup = { emoji: string; count: number; reactedByMe: boolean };
 
-  for (const r of reactions) {
-    const existing = map.get(r.emoji);
-    if (existing) {
-      existing.count++;
-      if (r.userId === userId) existing.reactedByMe = true;
-    } else {
-      map.set(r.emoji, { count: 1, reactedByMe: r.userId === userId });
-    }
+export function groupReactions(reactions: Reaction[], userId: string): ReactionGroup[] {
+  const groups = new Map<string, ReactionGroup>();
+
+  for (const reaction of reactions) {
+    const group = groups.get(reaction.emoji) ?? { emoji: reaction.emoji, count: 0, reactedByMe: false };
+
+    group.count++;
+    group.reactedByMe ||= reaction.userId === userId;
+    groups.set(reaction.emoji, group);
   }
 
-  return Array.from(map.entries()).map(([emoji, { count, reactedByMe }]) => ({
-    emoji,
-    count,
-    reactedByMe,
-  }));
+  return [...groups.values()];
 }

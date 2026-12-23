@@ -1,5 +1,4 @@
 import { type ArcjetDecision, type ArcjetNextRequest, sensitiveInfo } from "@arcjet/next";
-import { KindeUser } from "@kinde-oss/kinde-auth-nextjs";
 import { aj, detectBot, shield, slidingWindow } from "@/server/arcjet";
 import { base } from "./base";
 
@@ -17,7 +16,7 @@ function createSecurityMiddleware(client: SecurityClient) {
   return base
     .$context<{
       request: Request | ArcjetNextRequest;
-      user: KindeUser<Record<string, unknown>>;
+      user: { id: string };
     }>()
     .middleware(async ({ context, next, errors }) => {
       const decision = await client.protect(context.request, { userId: context.user.id });

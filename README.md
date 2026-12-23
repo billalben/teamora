@@ -72,9 +72,10 @@ It is designed for small product and engineering teams who want a focused, fast 
 
 ### Workspaces & access
 
-- Workspaces are backed by authentication provider organizations, with members and roles managed through the provider's management API.
-- Members can be invited by email directly from the workspace.
-- Every request is authenticated and scoped to the active workspace.
+- Create workspaces and switch between them instantly; the workspace comes from the URL, so two tabs can show two workspaces.
+- Three roles: owner, admin and member. Channels are visible to workspace admins and to the members added to them.
+- Invite teammates with a link that only the invited email address can accept.
+- Email and password accounts, stored in the app's own database.
 
 ---
 
@@ -85,7 +86,7 @@ It is designed for small product and engineering teams who want a focused, fast 
 | **Framework**  | Next.js 16 (App Router, Turbopack), React 19, TypeScript                                                    |
 | **API**        | oRPC (`@orpc/server`, `@orpc/client`), TanStack Query v5, Zod                                               |
 | **Database**   | PostgreSQL, Prisma 7, `@prisma/adapter-pg` (`pg` driver)                                                    |
-| **Auth**       | Kinde (authentication + organizations as workspaces), Kinde Management API                                  |
+| **Auth**       | Better Auth (email and password, organization plugin for workspaces)                                        |
 | **Realtime**   | Cloudflare Workers + Durable Objects, PartyKit / `partyserver`, `partysocket`                               |
 | **AI**         | Vercel AI SDK, `@openrouter/ai-sdk-provider`                                                                |
 | **Files**      | UploadThing                                                                                                 |
@@ -113,7 +114,7 @@ Teamora is a single Next.js application that also owns a type-safe RPC layer, wi
 │                              │      │  Durable Object: Chat          │
 │  proxy.ts                    │      │  · presence tracking           │
 │   · Arcjet bot detection     │      │  · event broadcast             │
-│   · Kinde auth (public paths)│      │  · connection hibernation      │
+│   · signed-out redirect      │      │  · connection hibernation      │
 │                              │      └────────────────────────────────┘
 │  /rpc/[[...rest]]/route.ts   │
 │   └── RPCHandler(router)     │
@@ -170,7 +171,7 @@ teamora/
 │   └── schema.prisma           # Data model
 ├── realtime/
 │   └── index.ts                # Cloudflare Durable Object (PartyKit server)
-├── proxy.ts                    # Next.js proxy middleware (Arcjet + Kinde)
+├── proxy.ts                    # Next.js proxy middleware (Arcjet + signed-out redirect)
 ├── wrangler.jsonc              # Cloudflare Worker configuration
 └── prisma.config.ts
 ```
@@ -183,9 +184,8 @@ teamora/
 
 - **Node.js** 20 or newer
 - **pnpm** (this project uses pnpm exclusively; the lockfile is `pnpm-lock.yaml`)
-- A **PostgreSQL** database
+- **Docker**, for the local PostgreSQL database (or any PostgreSQL connection string)
 - Accounts for the following services:
-  - [Kinde](https://kinde.com) — authentication and organizations
   - [Arcjet](https://arcjet.com) — bot detection and rate limiting
   - [UploadThing](https://uploadthing.com) — file uploads
   - [OpenRouter](https://openrouter.ai) — AI model access
@@ -197,11 +197,11 @@ teamora/
 pnpm install
 
 # 2. Configure environment variables
-cp .env.example .env
+cp .env.example .env.local
 # then fill in the values described in the Environment variables section
 
-# 3. Generate the Prisma client and run migrations
-npx prisma generate
+# 3. Start PostgreSQL and run migrations
+pnpm db:up
 npx prisma migrate dev
 
 # 4. Start the Next.js dev server
@@ -210,7 +210,7 @@ pnpm dev
 
 The app runs at [http://localhost:3000](http://localhost:3000).
 
-### Realtime server (optional)
+### Realtime server
 
 Realtime runs in a separate Cloudflare Worker. To develop it locally:
 
@@ -225,25 +225,18 @@ Set `NEXT_PUBLIC_PARTYKIT_HOST` to the Worker's address so the client connects t
 
 ## Environment variables
 
-Copy `.env.example` to `.env` and provide the following values.
+Copy `.env.example` to `.env.local` and provide the following values.
 
-| Variable                         | Scope  | Description                                                   |
-| -------------------------------- | ------ | ------------------------------------------------------------- |
-| `KINDE_CLIENT_ID`                | Server | Kinde application client ID                                   |
-| `KINDE_CLIENT_SECRET`            | Server | Kinde application client secret                               |
-| `KINDE_ISSUER_URL`               | Server | Kinde issuer URL                                              |
-| `KINDE_SITE_URL`                 | Server | Canonical application URL                                     |
-| `KINDE_POST_LOGOUT_REDIRECT_URL` | Server | Where users land after logging out                            |
-| `KINDE_POST_LOGIN_REDIRECT_URL`  | Server | Where users land after logging in                             |
-| `KINDE_DOMAIN`                   | Server | Kinde domain used for management operations                   |
-| `KINDE_MANAGEMENT_CLIENT_ID`     | Server | Kinde Management API client ID (workspaces, members, invites) |
-| `KINDE_MANAGEMENT_CLIENT_SECRET` | Server | Kinde Management API client secret                            |
-| `ARCJET_KEY`                     | Server | Arcjet API key                                                |
-| `DATABASE_URL`                   | Server | PostgreSQL connection string                                  |
-| `UPLOADTHING_TOKEN`              | Server | UploadThing API token                                         |
-| `LLM_KEY`                        | Server | OpenRouter API key                                            |
-| `LLM_MODEL`                      | Server | OpenRouter model ID (defaults to a free-tier model)           |
-| `NEXT_PUBLIC_PARTYKIT_HOST`      | Client | Public host of the realtime Cloudflare Worker                 |
+| Variable                    | Scope  | Description                                                  |
+| --------------------------- | ------ | ------------------------------------------------------------ |
+| `BETTER_AUTH_URL`           | Server | Public URL of the app                                        |
+| `BETTER_AUTH_SECRET`        | Server | Random secret that signs sessions: `openssl rand -base64 32` |
+| `ARCJET_KEY`                | Server | Arcjet API key                                               |
+| `DATABASE_URL`              | Server | PostgreSQL connection string                                 |
+| `UPLOADTHING_TOKEN`         | Server | UploadThing API token                                        |
+| `LLM_KEY`                   | Server | OpenRouter API key                                           |
+| `LLM_MODEL`                 | Server | OpenRouter model ID (defaults to a free-tier model)          |
+| `NEXT_PUBLIC_PARTYKIT_HOST` | Client | Public host of the realtime Cloudflare Worker                |
 
 Environment variables are validated at startup with `@t3-oss/env-nextjs` and Zod (`lib/env.ts`), so the app fails fast on misconfiguration.
 
@@ -277,20 +270,34 @@ All procedures are defined with oRPC and served from `/rpc`. Every procedure bel
 
 ### Workspace & members
 
-| Procedure                 | Method | Path                        | Description                          |
-| ------------------------- | ------ | --------------------------- | ------------------------------------ |
-| `workspace.list`          | GET    | `/workspace`                | List the user's workspaces           |
-| `workspace.create`        | POST   | `/workspace`                | Create a workspace and join as admin |
-| `workspace.member.list`   | GET    | `/workspace/members`        | List members of the active workspace |
-| `workspace.member.invite` | POST   | `/workspace/members/invite` | Invite a member by email             |
+| Procedure                     | Method | Path                                                 | Description                             |
+| ----------------------------- | ------ | ---------------------------------------------------- | --------------------------------------- |
+| `workspace.list`              | GET    | `/workspaces`                                        | List the user's workspaces              |
+| `workspace.create`            | POST   | `/workspaces`                                        | Create a workspace and become its owner |
+| `workspace.update`            | PUT    | `/workspaces/:workspaceId`                           | Rename a workspace                      |
+| `workspace.delete`            | DELETE | `/workspaces/:workspaceId`                           | Delete a workspace                      |
+| `workspace.member.list`       | GET    | `/workspaces/:workspaceId/members`                   | List members                            |
+| `workspace.member.updateRole` | PUT    | `/workspaces/:workspaceId/members/:userId/role`      | Change a member's role                  |
+| `workspace.member.remove`     | DELETE | `/workspaces/:workspaceId/members/:userId`           | Remove a member                         |
+| `workspace.member.leave`      | POST   | `/workspaces/:workspaceId/leave`                     | Leave a workspace                       |
+| `workspace.member.activity`   | GET    | `/workspaces/:workspaceId/activity`                  | Recent joins and departures             |
+| `workspace.invitation.list`   | GET    | `/workspaces/:workspaceId/invitations`               | List pending invitations                |
+| `workspace.invitation.create` | POST   | `/workspaces/:workspaceId/invitations`               | Invite an email address                 |
+| `workspace.invitation.cancel` | DELETE | `/workspaces/:workspaceId/invitations/:invitationId` | Cancel an invitation                    |
+| `workspace.invitation.accept` | POST   | `/invitations/:invitationId/accept`                  | Accept an invitation                    |
 
 ### Channels
 
-| Procedure        | Method | Path                   | Description                         |
-| ---------------- | ------ | ---------------------- | ----------------------------------- |
-| `channel.list`   | GET    | `/channels`            | List channels and workspace members |
-| `channel.create` | POST   | `/channel`             | Create a channel                    |
-| `channel.get`    | GET    | `/channels/:channelId` | Get a channel by ID                 |
+| Procedure               | Method | Path                           | Description                           |
+| ----------------------- | ------ | ------------------------------ | ------------------------------------- |
+| `channel.list`          | GET    | `/channels`                    | List the channels the user can access |
+| `channel.create`        | POST   | `/channels`                    | Create a channel                      |
+| `channel.get`           | GET    | `/channels/:channelId`         | Get a channel                         |
+| `channel.update`        | PUT    | `/channels/:channelId`         | Rename a channel                      |
+| `channel.delete`        | DELETE | `/channels/:channelId`         | Delete a channel                      |
+| `channel.member.list`   | GET    | `/channels/:channelId/members` | List a channel's members              |
+| `channel.member.update` | PUT    | `/channels/:channelId/members` | Set who can access a channel          |
+| `channel.leave`         | POST   | `/channels/:channelId/leave`   | Leave a channel                       |
 
 ### Messages, threads & reactions
 
@@ -321,13 +328,14 @@ All procedures are defined with oRPC and served from `/rpc`. Every procedure bel
 
 ## Data model
 
-The schema (`prisma/schema.prisma`) is intentionally small and relies on the authentication provider as the source of truth for users and workspaces. Kinde organization codes are stored as workspace IDs, and Kinde user IDs as author IDs — there is no local user table.
+The schema lives in `prisma/schema.prisma`. Users and workspaces are ordinary tables, so every channel, message and reaction has a real foreign key to them.
 
-- **Channel** — belongs to a workspace; unique by `[workspaceId, name]`. Tracks the creating user.
-- **Message** — belongs to a channel and carries denormalized author details (name, email, avatar) so history renders without extra lookups. Self-references via a `threadId` relation to form threads. Soft-deleted with `deletedAt`; indexed on `channelId`.
-- **MessageReaction** — links an emoji to a message for a user, unique per `[userId, messageId, emoji]`, and cascades on message deletion.
-
-Referential integrity is enforced with cascading deletes on channels and messages.
+- **User, Session, Account, Verification** — managed by Better Auth.
+- **Organization, Member, Invitation** — workspaces, roles and pending invitations. The organization ID is the workspace ID.
+- **Channel, ChannelMember** — channels belong to a workspace and are unique by name within it. Channel access is tied to the workspace membership, so leaving a workspace also removes channel access.
+- **Message** — Tiptap JSON content, with `editedAt` and a soft-delete `deletedAt`. `threadId` points a reply at its parent.
+- **MessageReaction** — one row per user, message and emoji.
+- **WorkspaceActivity** — recent joins and departures.
 
 ---
 
@@ -336,11 +344,17 @@ Referential integrity is enforced with cascading deletes on channels and message
 Security is enforced in depth rather than at a single gateway.
 
 - **Bot detection at the edge** — `proxy.ts` runs Arcjet bot detection on every non-static route, allowlisting search engines, monitors, previews, and trusted webhooks. UploadThing callbacks are explicitly excluded.
-- **Authenticated routes** — Kinde wraps the app; only `/` and `/api/uploadthing` are public. The dashboard route group requires a session.
-- **Workspace scoping** — the workspace middleware resolves the active organization, and every data query is filtered by it so procedures can never read or mutate another workspace's data.
-- **Tiered rate limiting** — Arcjet sliding-window rules are applied per operation class: reads (180/min), writes (40/min), heavy writes (2/min), and AI generation (3/min). Sensitive-info detection runs on write and AI paths.
+- **Authenticated routes** — `proxy.ts` redirects visitors without a session cookie. That is only a shortcut: layouts and every procedure validate the session itself.
+- **Workspace scoping** — the workspace middleware checks membership and role in the database on every request.
+- **One channel access rule** — every channel, message, thread, reaction and AI procedure goes through `server/services/channel-access.ts`.
+- **Tiered rate limiting** — Arcjet sliding-window rules are applied per operation class: reads (180/min), writes (50/min), heavy writes (8/min), and AI generation (3/min). Sensitive-info detection runs on write and AI paths.
 - **Input validation** — every procedure validates input with Zod schemas in `schemas/`.
 - **Safe deletion** — soft deletes are redacted before leaving the server, so deleted content is never recoverable by other members.
+
+### Known limits
+
+- The app sends no email, so addresses are not verified and there is no self-service password reset. Invitations are links you share yourself.
+- The realtime Worker does not authenticate connections yet.
 
 ---
 

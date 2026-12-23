@@ -2,11 +2,11 @@
 
 import { Button } from "@/components/ui/button";
 import { useDeleteMessage } from "@/features/message/hooks/use-message-deletion";
-import type { MessageWithCount } from "@/lib/query/message-cache";
+import type { Message } from "@/schemas/message";
 import { Loader2Icon, Trash2Icon } from "lucide-react";
 
 type DeleteMessageButtonProps = {
-  message: MessageWithCount;
+  message: Message;
 };
 
 export function DeleteMessageButton({ message }: DeleteMessageButtonProps) {

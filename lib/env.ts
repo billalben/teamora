@@ -8,17 +8,8 @@ export const env = createEnv({
     LLM_KEY: z.string().min(1),
     LLM_MODEL: z.string().min(1),
 
-    KINDE_CLIENT_ID: z.string().min(1),
-    KINDE_CLIENT_SECRET: z.string().min(1),
-    KINDE_ISSUER_URL: z.url(),
-    KINDE_SITE_URL: z.url(),
-    KINDE_POST_LOGOUT_REDIRECT_URL: z.url(),
-    KINDE_POST_LOGIN_REDIRECT_URL: z.url(),
-    KINDE_DOMAIN: z.url(),
-    KINDE_MANAGEMENT_CLIENT_ID: z.string().min(1),
-    KINDE_MANAGEMENT_CLIENT_SECRET: z.string().min(1),
-    // Optional: code of the Kinde default organization. When omitted it is resolved via the Management API.
-    KINDE_DEFAULT_ORG_CODE: z.string().optional(),
+    BETTER_AUTH_URL: z.url(),
+    BETTER_AUTH_SECRET: z.string().min(32),
 
     UPLOADTHING_TOKEN: z.string().min(1),
   },

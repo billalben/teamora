@@ -6,12 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { eventIteratorToStream } from "@orpc/server";
 import { client } from "@/lib/orpc";
+import type { RichText } from "@/schemas/message";
 import { useChat } from "@ai-sdk/react";
 import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message";
 import { Skeleton } from "@/components/ui/skeleton";
 
 type ComposeAssistantProps = {
-  content: string;
+  content: RichText;
   onAccept?: (text: string) => void;
   disabled?: boolean;
 };
@@ -25,10 +26,6 @@ export function ComposeAssistant({ content, onAccept, disabled }: ComposeAssista
     id: `compose-assistant`,
     transport: {
       async sendMessages(options) {
-        if (!contentRef.current) {
-          throw new Error("There is nothing to improve");
-        }
-
         return eventIteratorToStream(
           await client.ai.compose.generate({ content: contentRef.current }, { signal: options.abortSignal })
         );
@@ -80,7 +77,7 @@ export function ComposeAssistant({ content, onAccept, disabled }: ComposeAssista
           <Button type="button" size="sm" className="" disabled={disabled}>
             <span className="flex items-center gap-1">
               <SparkleIcon className="size-3.5" />
-              <span className="text-xs font-medium">Summarize</span>
+              <span className="text-xs font-medium">Rewrite</span>
             </span>
           </Button>
         }
@@ -91,7 +88,7 @@ export function ComposeAssistant({ content, onAccept, disabled }: ComposeAssista
           <div className="flex items-center justify-between gap-2 px-4 py-3 border-b">
             <Button className="flex items-center gap-1">
               <SparklesIcon />
-              <span className="text-sm font-medium">Compose Assistant (preview)</span>
+              <span className="text-sm font-medium">Rewrite with AI</span>
             </Button>
 
             {status === "streaming" && (
@@ -139,7 +136,7 @@ export function ComposeAssistant({ content, onAccept, disabled }: ComposeAssista
                 <Skeleton className="h-4 w-5/6" />
               </div>
             ) : (
-              <div className="text-sm text-muted-foreground text-center">Click summarize to generate</div>
+              <div className="text-sm text-muted-foreground text-center">Click Rewrite to generate</div>
             )}
           </div>
         </div>

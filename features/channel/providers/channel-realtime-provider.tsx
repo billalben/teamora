@@ -1,32 +1,19 @@
-import { RealtimeEvent, RealtimeEventSchema } from "@/schemas/realtime";
-import {
-  appendThreadReply,
-  incrementReplyCount,
-  setMessageDeleted,
-  setMessageReactions,
-  setMessageRestored,
-  updateChannelMessage,
-  updateThreadMessage,
-  upsertChannelMessage,
-  type MessageWithCount,
-} from "@/lib/query/message-cache";
+"use client";
+
 import { useQueryClient } from "@tanstack/react-query";
 import usePartySocket from "partysocket/react";
-import { createContext, ReactNode, useContext, useMemo } from "react";
+import { createContext, type ReactNode, useContext, useMemo } from "react";
 import { env } from "@/lib/env";
+import { addMessage, setMessage, updateMessage } from "@/lib/query/message-cache";
+import { type RealtimeEvent, RealtimeEventSchema } from "@/schemas/realtime";
 
 type ChannelRealtimeContextValue = {
   sendEvent: (event: RealtimeEvent) => void;
 };
 
-type ChannelRealtimeProviderProps = {
-  channelId: string;
-  children: ReactNode;
-};
-
 const ChannelRealtimeContext = createContext<ChannelRealtimeContextValue | null>(null);
 
-export function ChannelRealtimeProvider({ channelId, children }: ChannelRealtimeProviderProps) {
+export function ChannelRealtimeProvider({ channelId, children }: { channelId: string; children: ReactNode }) {
   const queryClient = useQueryClient();
 
   const socket = usePartySocket({
@@ -34,96 +21,52 @@ export function ChannelRealtimeProvider({ channelId, children }: ChannelRealtime
     room: `channel-${channelId}`,
     party: "chat",
 
-    onMessage(event) {
-      try {
-        const result = RealtimeEventSchema.safeParse(JSON.parse(event.data));
+    onMessage({ data }) {
+      const event = parseEvent(data);
 
-        if (!result.success) {
-          console.warn("invalid channel event");
-          return;
+      switch (event?.type) {
+        case "message:created":
+          addMessage(queryClient, event.payload.message);
+          break;
+
+        case "message:updated":
+        case "message:deleted":
+        case "message:restored":
+          setMessage(queryClient, event.payload.message);
+          break;
+
+        case "reaction:updated": {
+          const { messageId, threadId, reactions } = event.payload;
+
+          updateMessage(queryClient, { id: messageId, channelId, threadId }, (message) => ({ ...message, reactions }));
+          break;
         }
-
-        const realtimeEvent = result.data;
-
-        switch (realtimeEvent.type) {
-          case "message:created": {
-            upsertChannelMessage(queryClient, channelId, realtimeEvent.payload.message);
-            break;
-          }
-
-          case "thread:reply:created": {
-            const { message } = realtimeEvent.payload;
-
-            appendThreadReply(queryClient, message.threadId, message);
-            incrementReplyCount(queryClient, channelId, message.threadId, 1);
-            break;
-          }
-
-          case "message:updated": {
-            const { message } = realtimeEvent.payload;
-
-            updateChannelMessage(queryClient, channelId, message.id, (current) => ({ ...current, ...message }));
-            updateThreadMessage(
-              queryClient,
-              message.threadId ?? message.id,
-              message.id,
-              (current) => ({ ...current, ...message }) as MessageWithCount
-            );
-            break;
-          }
-
-          case "message:deleted": {
-            const { message } = realtimeEvent.payload;
-
-            setMessageDeleted(queryClient, {
-              channelId,
-              threadId: message.threadId ?? null,
-              messageId: message.id,
-            });
-            break;
-          }
-
-          case "message:restored": {
-            const { message } = realtimeEvent.payload;
-
-            setMessageRestored(queryClient, {
-              channelId,
-              threadId: message.threadId ?? null,
-              message,
-            });
-            break;
-          }
-
-          case "reaction:updated": {
-            const { messageId, threadId, messageReactions } = realtimeEvent.payload;
-
-            setMessageReactions(queryClient, { channelId, threadId, messageId, messageReactions });
-            break;
-          }
-        }
-      } catch (error) {
-        console.error("failed to parse message: ", error);
       }
     },
   });
 
-  const value = useMemo<ChannelRealtimeContextValue>(() => {
-    return {
-      sendEvent: (event) => {
-        socket.send(JSON.stringify(event));
-      },
-    };
-  }, [socket]);
+  const value = useMemo<ChannelRealtimeContextValue>(
+    () => ({ sendEvent: (event) => socket.send(JSON.stringify(event)) }),
+    [socket]
+  );
 
   return <ChannelRealtimeContext.Provider value={value}>{children}</ChannelRealtimeContext.Provider>;
 }
 
-export function useChannelRealtime(): ChannelRealtimeContextValue {
-  const ctx = useContext(ChannelRealtimeContext);
+function parseEvent(data: string): RealtimeEvent | null {
+  try {
+    return RealtimeEventSchema.safeParse(JSON.parse(data)).data ?? null;
+  } catch {
+    return null;
+  }
+}
 
-  if (!ctx) {
-    throw new Error("useChannelRealtime must be used within a channelRealtimeProvider");
+export function useChannelRealtime(): ChannelRealtimeContextValue {
+  const context = useContext(ChannelRealtimeContext);
+
+  if (!context) {
+    throw new Error("useChannelRealtime must be used within a ChannelRealtimeProvider");
   }
 
-  return ctx;
+  return context;
 }

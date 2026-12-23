@@ -1,109 +1,47 @@
 "use client";
 
-import { useState } from "react";
-import { buttonVariants } from "@/components/ui/button";
+import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
+import { useParams } from "next/navigation";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { getIdentityColor } from "@/lib/identity-color";
 import { orpc } from "@/lib/orpc";
 import { cn } from "@/lib/utils";
-import { getWorkspaceSwitchHref } from "@/lib/workspace";
-import { useQuery } from "@tanstack/react-query";
-import { Loader2Icon } from "lucide-react";
 
 export function WorkspaceList({ orientation = "vertical" }: { orientation?: "vertical" | "horizontal" }) {
-  const { data, isPending } = useQuery(orpc.workspace.list.queryOptions());
-  const [switchingTo, setSwitchingTo] = useState<string | null>(null);
+  const { workspaceId } = useParams<{ workspaceId?: string }>();
+  const { data: workspaces } = useQuery(orpc.workspace.list.queryOptions());
   const isHorizontal = orientation === "horizontal";
 
-  const colorCombinations = [
-    "bg-blue-500 hover:bg-blue-600 text-white",
-    "bg-green-500 hover:bg-green-600 text-white",
-    "bg-purple-500 hover:bg-purple-600 text-white",
-    "bg-emerald-500 hover:bg-emerald-600 text-white",
-    "bg-amber-500 hover:bg-amber-600 text-white",
-    "bg-pink-500 hover:bg-pink-600 text-white",
-    "bg-cyan-500 hover:bg-cyan-600 text-white",
-  ];
-
-  const getWorkspaceColor = (id: string) => {
-    const charSum = id.split("").reduce((sum, char) => sum + char.charCodeAt(0), 0);
-    return colorCombinations[charSum % colorCombinations.length];
-  };
-
-  if (isPending) {
-    return (
-      <div className={cn("flex gap-2", isHorizontal ? "flex-row items-center" : "flex-col")}>
-        {Array.from({ length: 2 }).map((_, index) => (
-          <div key={index} className="size-12 animate-pulse rounded-lg bg-background/50" />
-        ))}
-      </div>
-    );
-  }
-
-  if (!data) {
-    return null;
-  }
-
-  const renderWorkspaceIcon = (
-    workspace: { id: string; name: string; avatar?: string | undefined },
-    isActive: boolean
-  ) => {
-    return (
-      <span
-        className={cn(
-          buttonVariants({ variant: "default", size: "icon" }),
-          "size-12 transition-all duration-200",
-          getWorkspaceColor(workspace.id),
-          isActive && "border-2 border-white/70 hover:border-white hover:rounded-lg"
-        )}
-      >
-        <span className="text-sm font-semibold">{workspace.avatar}</span>
-      </span>
-    );
-  };
-
   return (
-    <>
-      <div className={cn("flex gap-2", isHorizontal ? "flex-row items-center" : "flex-col")}>
-        {data.workspaces.map((workspace) => {
-          const isActive = data.currentWorkspace?.orgCode === workspace.id;
+    <nav aria-label="Workspaces" className={cn("flex gap-2", isHorizontal ? "items-center" : "flex-col")}>
+      {workspaces?.map((workspace) => {
+        const isActive = workspace.id === workspaceId;
 
-          return (
-            <Tooltip key={workspace.id}>
-              {/* disabled to login again if we are already in this workspace */}
-              <TooltipTrigger
-                id={`workspace-tooltip-${orientation}-${workspace.id}`}
-                render={
-                  isActive ? (
-                    renderWorkspaceIcon(workspace, isActive)
-                  ) : (
-                    <a
-                      href={getWorkspaceSwitchHref(workspace.id)}
-                      aria-label={`Switch to ${workspace.name}`}
-                      className="inline-flex cursor-pointer"
-                      onClick={() => setSwitchingTo(workspace.id)}
-                    >
-                      {renderWorkspaceIcon(workspace, isActive)}
-                    </a>
-                  )
-                }
-              />
+        return (
+          <Tooltip key={workspace.id}>
+            <TooltipTrigger
+              id={`workspace-tooltip-${orientation}-${workspace.id}`}
+              render={
+                <Link
+                  href={`/workspace/${workspace.id}`}
+                  aria-label={workspace.name}
+                  aria-current={isActive ? "true" : undefined}
+                  className={cn(
+                    "flex size-12 shrink-0 items-center justify-center rounded-xl text-sm font-semibold text-white transition-all duration-200 hover:rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                    getIdentityColor(workspace.id),
+                    isActive && "rounded-lg ring-2 ring-foreground/60 ring-offset-2 ring-offset-secondary"
+                  )}
+                />
+              }
+            >
+              {workspace.name.charAt(0).toUpperCase()}
+            </TooltipTrigger>
 
-              <TooltipContent side={isHorizontal ? "bottom" : "right"}>
-                <p>
-                  {workspace.name} {isActive && "(Current)"}
-                </p>
-              </TooltipContent>
-            </Tooltip>
-          );
-        })}
-      </div>
-
-      {switchingTo && (
-        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-background/80 backdrop-blur-sm">
-          <Loader2Icon className="size-8 animate-spin text-primary" />
-          <p className="text-sm text-muted-foreground">Switching workspace…</p>
-        </div>
-      )}
-    </>
+            <TooltipContent side={isHorizontal ? "bottom" : "right"}>{workspace.name}</TooltipContent>
+          </Tooltip>
+        );
+      })}
+    </nav>
   );
 }

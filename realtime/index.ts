@@ -1,10 +1,11 @@
-import { PresenceMessageSchema, RealtimeEventSchema, UserSchema } from "@/schemas/realtime";
+import { PresenceMessageSchema, RealtimeEventSchema } from "@/schemas/realtime";
+import { publicUserSchema } from "@/schemas/user";
 import { Connection, routePartykitRequest, Server } from "partyserver";
 import z from "zod";
 
 const ConnectionStateSchema = z
   .object({
-    user: UserSchema.nullable().optional(),
+    user: publicUserSchema.nullable().optional(),
   })
   .nullable();
 

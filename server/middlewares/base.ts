@@ -14,11 +14,8 @@ export const base = os.$context<{ request: Request | ArcjetNextRequest }>().erro
   FORBIDDEN: {
     message: "You do not have permission to access this resource.",
   },
-  LIMIT_REACHED: {
-    message: "You've reached your plan limit. Upgrade to continue.",
-  },
   UNAUTHORIZED: {
-    message: "You are not authorized to access this resource.",
+    message: "Please sign in to continue.",
   },
   INTERNAL_SERVER_ERROR: {
     message: "An unexpected error occurred. Please try again later.",

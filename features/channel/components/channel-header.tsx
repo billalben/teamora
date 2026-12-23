@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useParams } from "next/navigation";
 import { LogOutIcon, MessageSquareIcon, PencilIcon, TrashIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -14,20 +13,19 @@ import { DeleteChannel } from "./delete-channel";
 import { LeaveChannel } from "./leave-channel";
 
 type ChannelHeaderProps = {
+  channelId: string;
   channelName?: string;
   isAdmin?: boolean;
   isMember?: boolean;
 };
 
-export function ChannelHeader({ channelName = "super cool channel", isAdmin, isMember }: ChannelHeaderProps) {
+export function ChannelHeader({ channelId, channelName = "", isAdmin, isMember }: ChannelHeaderProps) {
   const { selectedThreadId, isThreadOpen, toggleThread } = useThread();
-  const params = useParams<{ channelId: string }>();
-  const channelId = params.channelId;
 
   const [openDialog, setOpenDialog] = useState<"edit" | "delete" | "leave" | null>(null);
 
-  const canManageChannel = Boolean(isAdmin && channelId);
-  const canLeave = Boolean(!isAdmin && isMember && channelId);
+  const canManageChannel = Boolean(isAdmin);
+  const canLeave = Boolean(!isAdmin && isMember);
 
   return (
     <div className="flex h-14 items-center justify-between gap-2 border-b px-4">

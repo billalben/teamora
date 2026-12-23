@@ -1,8 +1,9 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { SearchIcon, UsersIcon } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,107 +14,70 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { orpc } from "@/lib/orpc";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { SearchIcon, UsersIcon } from "lucide-react";
-import { useMemo, useState } from "react";
-import { MemberItem } from "./member-item";
-import { MemberActivityFeed } from "./member-activity-feed";
-import { useDebounce } from "@/hooks/use-debounce";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useCurrentUser } from "@/features/auth/providers/current-user-provider";
+import { useCurrentWorkspace } from "@/features/workspace/hooks/use-current-workspace";
 import { useWorkspaceRealtime } from "@/features/workspace/providers/workspace-realtime-provider";
-import { organization_user } from "@kinde/management-api-js";
-import { isWorkspaceAdmin } from "@/schemas/member";
-import { toast } from "sonner";
-
-type PendingAction = {
-  type: "remove";
-  member: organization_user;
-};
+import { orpc } from "@/lib/orpc";
+import type { WorkspaceMember } from "@/schemas/member";
+import { MemberActivityFeed } from "./member-activity-feed";
+import { MemberItem } from "./member-item";
+import { PendingInvitations } from "./pending-invitations";
 
 export function MembersOverview() {
-  const [searchMember, setSearchMember] = useState("");
-  const debouncedMemberSearch = useDebounce(searchMember, 500);
-  const trimLowercaseMemberSearch = debouncedMemberSearch.trim().toLowerCase();
-
-  const [isPopoverOpen, setIsPopoverOpen] = useState(false);
-  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
+  const [isOpen, setIsOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [memberToRemove, setMemberToRemove] = useState<WorkspaceMember | null>(null);
 
   const queryClient = useQueryClient();
-  const { onlineUsers, sendEvent } = useWorkspaceRealtime();
+  const currentUser = useCurrentUser();
+  const { workspaceId, isAdmin } = useCurrentWorkspace();
+  const { onlineUserIds, sendEvent } = useWorkspaceRealtime();
 
-  const handlePopoverOpen = (open: boolean) => {
-    setSearchMember("");
-    setIsPopoverOpen(open);
-  };
+  const { data: members, isError } = useQuery(orpc.workspace.member.list.queryOptions({ input: { workspaceId } }));
+  const { data: activities } = useQuery(
+    orpc.workspace.member.activity.queryOptions({ input: { workspaceId }, enabled: isOpen })
+  );
 
-  const { data: members, isError } = useQuery(orpc.workspace.member.list.queryOptions());
-  const { data: activities } = useQuery(orpc.workspace.member.activity.queryOptions({ input: {} }));
-  const { data: workspaceData } = useQuery(orpc.workspace.list.queryOptions());
+  const refreshMembers = () => queryClient.invalidateQueries({ queryKey: orpc.workspace.member.key() });
 
-  const currentUserId = workspaceData?.user?.id ?? null;
-  const currentMember = members?.find((member) => member.id === currentUserId);
-  const isCurrentUserAdmin = isWorkspaceAdmin(currentMember?.roles);
-  const adminCount = members?.filter((member) => isWorkspaceAdmin(member.roles)).length ?? 0;
-
-  const invalidateMemberQueries = () => {
-    queryClient.invalidateQueries({ queryKey: orpc.workspace.member.list.queryKey() });
-    queryClient.invalidateQueries({ queryKey: orpc.channel.list.queryKey() });
-    queryClient.invalidateQueries({ queryKey: orpc.workspace.member.activity.queryKey({ input: {} }) });
-  };
-
-  const removeMutation = useMutation(
-    orpc.workspace.member.remove.mutationOptions({
-      onSuccess: (_data, variables) => {
-        setPendingAction(null);
-        toast.success("Member removed from the workspace.");
-        sendEvent({ type: "member:removed", payload: { userId: variables.userId } });
-        invalidateMemberQueries();
+  const roleMutation = useMutation(
+    orpc.workspace.member.updateRole.mutationOptions({
+      onSuccess: (_data, { userId }) => {
+        sendEvent({ type: "member:updated", payload: { userId } });
+        void refreshMembers();
       },
-      onError: (error) => {
-        setPendingAction(null);
-        toast.error(error.message);
-      },
+      onError: (error) => toast.error(error.message),
     })
   );
 
-  const isActionPending = removeMutation.isPending;
+  const removeMutation = useMutation(
+    orpc.workspace.member.remove.mutationOptions({
+      onSuccess: (_data, { userId }) => {
+        sendEvent({ type: "member:removed", payload: { userId } });
+        void refreshMembers();
+      },
+      onError: (error) => toast.error(error.message),
+      onSettled: () => setMemberToRemove(null),
+    })
+  );
 
-  const filteredMembers = trimLowercaseMemberSearch
-    ? members?.filter((member) => {
-        const name = member.full_name?.toLowerCase();
-        const email = member.email?.toLowerCase();
-
-        return name?.includes(trimLowercaseMemberSearch) || email?.includes(trimLowercaseMemberSearch);
-      })
-    : members;
-
-  const onlineUsersIds = useMemo(() => {
-    return new Set(onlineUsers.map((user) => user.id));
-  }, [onlineUsers]);
-
-  const handleConfirmAction = () => {
-    if (!pendingAction) {
-      return;
-    }
-
-    removeMutation.mutate({ userId: pendingAction.member.id ?? "" });
-  };
-
-  const handleDialogOpenChange = (open: boolean) => {
-    if (!open && !isActionPending) {
-      setPendingAction(null);
-    }
-  };
-
-  const targetName = pendingAction?.member.full_name ?? pendingAction?.member.email ?? "this person";
-
-  if (isError) {
-    return <p>error</p>;
-  }
+  const term = search.trim().toLowerCase();
+  const visibleMembers = members?.filter(
+    ({ name, email }) => name.toLowerCase().includes(term) || email.toLowerCase().includes(term)
+  );
 
   return (
     <>
-      <Popover open={isPopoverOpen} onOpenChange={handlePopoverOpen}>
+      <Popover
+        open={isOpen}
+        onOpenChange={(open) => {
+          setIsOpen(open);
+          setSearch("");
+        }}
+      >
         <PopoverTrigger
           render={
             <Button variant="ghost" size="icon" className="size-8" aria-label="Workspace members">
@@ -122,74 +86,73 @@ export function MembersOverview() {
           }
         />
 
-        <PopoverContent align="end" className="p-0 w-xs">
-          <div className="p-0">
-            {/* header */}
-            <div className="px-4 py-2 border-b">
-              <h3 className="font-semibold text-sm">Workspace members</h3>
-              <p className="text-xs text-muted-foreground">Members</p>
-            </div>
+        <PopoverContent align="end" className="w-xs gap-0 p-0">
+          <div className="space-y-3 border-b p-4">
+            <h3 className="text-sm font-semibold">Members{members && ` (${members.length})`}</h3>
 
-            {/* search */}
-            <div className="p-3 border-b">
-              <div className="relative">
-                <SearchIcon className="size-4 absolute left-3 top-0 translate-y-1/2 text-muted-foreground" />
-                <Input
-                  className="pl-9 h-8"
-                  placeholder="Search members..."
-                  onChange={(event) => setSearchMember(event.target.value)}
-                />
-              </div>
-            </div>
-
-            {/* Members */}
-            <div className="max-h-80 overflow-y-auto">
-              {filteredMembers?.map((member) => {
-                const memberIsAdmin = isWorkspaceAdmin(member.roles);
-                const isSelf = member.id === currentUserId;
-                const canRemove = isCurrentUserAdmin && !isSelf && !(memberIsAdmin && adminCount <= 1);
-
-                return (
-                  <MemberItem
-                    key={member.id}
-                    member={member}
-                    isOnline={member?.id ? onlineUsersIds.has(member.id) : false}
-                    canRemove={canRemove}
-                    onRemove={(target) => setPendingAction({ type: "remove", member: target })}
-                  />
-                );
-              })}
-            </div>
-
-            {/* Activity */}
-            <div className="border-t">
-              <div className="px-4 py-2">
-                <h3 className="font-semibold text-sm">Recent activity</h3>
-              </div>
-
-              <MemberActivityFeed activities={activities ?? []} />
+            <div className="relative">
+              <SearchIcon className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                className="h-8 pl-9"
+                placeholder="Search members"
+                aria-label="Search members"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
             </div>
           </div>
+
+          {isError ? (
+            <p className="p-4 text-sm text-muted-foreground">We couldn&apos;t load the members.</p>
+          ) : (
+            <ul className="max-h-64 overflow-y-auto py-1">
+              {visibleMembers?.map((member) => (
+                <MemberItem
+                  key={member.id}
+                  member={member}
+                  isOnline={onlineUserIds.has(member.id)}
+                  canManage={isAdmin && member.role !== "owner" && member.id !== currentUser.id}
+                  onChangeRole={({ id }, role) => roleMutation.mutate({ workspaceId, userId: id, role })}
+                  onRemove={setMemberToRemove}
+                />
+              ))}
+              {visibleMembers?.length === 0 && (
+                <li className="px-4 py-2 text-sm text-muted-foreground">No members match your search.</li>
+              )}
+            </ul>
+          )}
+
+          {isAdmin && <PendingInvitations workspaceId={workspaceId} />}
+
+          <section className="border-t">
+            <h3 className="px-4 py-2 text-sm font-semibold">Recent activity</h3>
+            <MemberActivityFeed activities={activities ?? []} />
+          </section>
         </PopoverContent>
       </Popover>
 
-      <AlertDialog open={pendingAction !== null} onOpenChange={handleDialogOpenChange}>
+      <AlertDialog
+        open={memberToRemove !== null}
+        onOpenChange={(open) => {
+          if (!open && !removeMutation.isPending) setMemberToRemove(null);
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove member?</AlertDialogTitle>
+            <AlertDialogTitle>Remove {memberToRemove?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              {`${targetName} will lose access to this workspace and its channels.`}
+              They will lose access to this workspace and its channels. Their messages stay.
             </AlertDialogDescription>
           </AlertDialogHeader>
 
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={isActionPending}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={removeMutation.isPending}>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              onClick={handleConfirmAction}
-              disabled={isActionPending}
+              onClick={() => memberToRemove && removeMutation.mutate({ workspaceId, userId: memberToRemove.id })}
+              disabled={removeMutation.isPending}
               className="bg-destructive text-white hover:bg-destructive/90"
             >
-              {isActionPending ? "Working..." : "Remove member"}
+              {removeMutation.isPending ? "Removing…" : "Remove member"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

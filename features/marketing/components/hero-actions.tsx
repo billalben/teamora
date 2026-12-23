@@ -3,8 +3,7 @@
 import Link from "next/link";
 import { AnimatedGroup } from "@/components/ui/animated-group";
 import { buttonVariants } from "@/components/ui/button";
-import { RegisterLink, LoginLink } from "@kinde-oss/kinde-auth-nextjs/components";
-import { useKindeBrowserClient } from "@kinde-oss/kinde-auth-nextjs";
+import { authClient } from "@/lib/auth-client";
 
 const transitionVariants = {
   item: {
@@ -39,8 +38,8 @@ const variants = {
 };
 
 export function HeroActions() {
-  const { getUser } = useKindeBrowserClient();
-  const user = getUser();
+  const { data: session } = authClient.useSession();
+  const user = session?.user;
 
   const actions = user
     ? [
@@ -52,14 +51,12 @@ export function HeroActions() {
       ]
     : [
         <div key="register" className="bg-foreground/10 rounded-[calc(var(--radius-xl)+0.125rem)] border p-0.5">
-          <RegisterLink
-            className={buttonVariants({ size: "lg", className: "rounded-xl px-5 text-base" })}
-            authUrlParams={{ is_create_org: "true" }}
-          >
+          <Link href="/sign-up" className={buttonVariants({ size: "lg", className: "rounded-xl px-5 text-base" })}>
             <span className="text-nowrap">Get started</span>
-          </RegisterLink>
+          </Link>
         </div>,
-        <LoginLink
+        <Link
+          href="/sign-in"
           key="login"
           className={buttonVariants({
             size: "lg",
@@ -67,8 +64,8 @@ export function HeroActions() {
             className: "h-10.5 rounded-xl px-5",
           })}
         >
-          <span className="text-nowrap">Log in</span>
-        </LoginLink>,
+          <span className="text-nowrap">Sign in</span>
+        </Link>,
       ];
 
   return (

@@ -1,15 +1,41 @@
-import z from "zod";
+import { z } from "zod";
+import { isRichTextEmpty } from "@/lib/rich-text/is-empty";
+import { publicUserSchema } from "./user";
 
-export const createMessageSchema = z.object({
-  content: z.string().min(1, { message: "Message content cannot be empty" }),
-  channelId: z.string().min(1, { message: "Channel ID is required" }),
-  imageUrl: z.url().optional(),
-  threadId: z.string().optional(),
+const MAX_CONTENT_LENGTH = 40_000;
+
+/** A Tiptap document. Node contents are validated by the editor schema. */
+const richTextSchema = z.looseObject({
+  type: z.literal("doc"),
+  content: z.array(z.looseObject({ type: z.string() })).optional(),
 });
+
+export type RichText = z.infer<typeof richTextSchema>;
+
+export const EMPTY_RICH_TEXT: RichText = { type: "doc", content: [{ type: "paragraph" }] };
+
+export const messageContentSchema = richTextSchema.refine(
+  (content) => JSON.stringify(content).length <= MAX_CONTENT_LENGTH,
+  { message: "This message is too long." }
+);
+
+/** A message needs text, an image, or both. */
+export function isMessageEmpty(message: { content: RichText; imageUrl?: string | null }) {
+  return !message.imageUrl && isRichTextEmpty(message.content);
+}
+
+export const createMessageSchema = z
+  .object({
+    content: messageContentSchema,
+    channelId: z.string().min(1, { message: "Channel ID is required" }),
+    imageUrl: z.url().optional(),
+    threadId: z.string().optional(),
+  })
+  .refine((message) => !isMessageEmpty(message), { message: "Message cannot be empty." });
 
 export const updateMessageSchema = z.object({
   messageId: z.string(),
-  content: z.string().min(1, { message: "Message content cannot be empty" }),
+  content: messageContentSchema,
   imageUrl: z.url().nullish(),
 });
 
@@ -19,13 +45,29 @@ export const messageIdSchema = z.object({
 
 export const toggleMessageReactionSchema = z.object({
   messageId: z.string(),
-  emoji: z.string().min(1, { message: "Emoji is required" }),
+  emoji: z.string().min(1, { message: "Emoji is required" }).max(32),
 });
 
-export type CreateMessageSchemaType = z.infer<typeof createMessageSchema>;
-export type UpdateMessageSchemaType = z.infer<typeof updateMessageSchema>;
-export type GroupReactionSchemaType = {
-  emoji: string;
-  count: number;
-  reactedByMe: boolean;
-};
+export const reactionSchema = z.object({
+  emoji: z.string(),
+  userId: z.string(),
+});
+
+/** A message as sent to clients, over RPC and realtime alike. */
+export const messageSchema = z.object({
+  id: z.string(),
+  channelId: z.string(),
+  threadId: z.string().nullable(),
+  /** Null once the message is deleted. */
+  content: richTextSchema.nullable(),
+  imageUrl: z.string().nullable(),
+  createdAt: z.coerce.date(),
+  editedAt: z.coerce.date().nullable(),
+  deletedAt: z.coerce.date().nullable(),
+  author: publicUserSchema,
+  reactions: z.array(reactionSchema),
+  replyCount: z.number(),
+});
+
+export type Message = z.infer<typeof messageSchema>;
+export type Reaction = z.infer<typeof reactionSchema>;

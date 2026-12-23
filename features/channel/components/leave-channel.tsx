@@ -35,20 +35,12 @@ export function LeaveChannel({ channelId, channelName, open: openProp, onOpenCha
 
   const leaveMutation = useMutation(
     orpc.channel.leave.mutationOptions({
-      onSuccess: async () => {
+      onSuccess: () => {
         toast.success(`You left #${channelName}`);
         setOpen(false);
 
-        await queryClient.invalidateQueries({ queryKey: orpc.channel.list.queryKey() });
-
-        const next = queryClient.getQueryData<{ channels: { id: string }[] }>(orpc.channel.list.queryKey());
-        const nextChannel = next?.channels.find((channel) => channel.id !== channelId);
-
-        router.push(
-          nextChannel
-            ? `/workspace/${params.workspaceId}/channel/${nextChannel.id}`
-            : `/workspace/${params.workspaceId}`
-        );
+        void queryClient.invalidateQueries({ queryKey: orpc.channel.list.key() });
+        router.push(`/workspace/${params.workspaceId}`);
       },
       onError: (error) => {
         toast.error(error.message);

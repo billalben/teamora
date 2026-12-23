@@ -7,7 +7,7 @@ const faqs = [
   {
     question: "How do I sign up?",
     answer:
-      "Teamora uses Kinde for authentication. Create an account or sign in, and you'll be guided straight into creating your workspace.",
+      "With your name, an email and a password. You'll be guided straight into creating your workspace, or into the one you were invited to.",
   },
   {
     question: "How is my team's data kept separate?",

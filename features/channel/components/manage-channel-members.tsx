@@ -18,6 +18,7 @@ import { orpc } from "@/lib/orpc";
 import { cn } from "@/lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isWorkspaceAdmin } from "@/schemas/member";
+import { useCurrentWorkspace } from "@/features/workspace/hooks/use-current-workspace";
 import { useWorkspaceRealtime } from "@/features/workspace/providers/workspace-realtime-provider";
 import { toast } from "sonner";
 
@@ -29,11 +30,12 @@ type ManageChannelMembersProps = {
 
 export function ManageChannelMembers({ channelId, open, onOpenChange }: ManageChannelMembersProps) {
   const queryClient = useQueryClient();
+  const { workspaceId } = useCurrentWorkspace();
   const { sendEvent } = useWorkspaceRealtime();
   const [search, setSearch] = useState("");
   const [pendingUserIds, setPendingUserIds] = useState<string[] | null>(null);
 
-  const { data: members } = useQuery(orpc.workspace.member.list.queryOptions());
+  const { data: members } = useQuery(orpc.workspace.member.list.queryOptions({ input: { workspaceId } }));
   const { data: channelMembers } = useQuery(
     orpc.channel.member.list.queryOptions({ input: { channelId }, enabled: open })
   );
@@ -49,8 +51,8 @@ export function ManageChannelMembers({ channelId, open, onOpenChange }: ManageCh
       onSuccess: (_data, variables) => {
         toast.success("Channel members updated");
         sendEvent({ type: "channel:access:changed", payload: { channelId, userIds: variables.userIds } });
-        queryClient.invalidateQueries({ queryKey: orpc.channel.member.list.queryKey({ input: { channelId } }) });
-        queryClient.invalidateQueries({ queryKey: orpc.channel.list.queryKey() });
+        queryClient.invalidateQueries({ queryKey: orpc.channel.member.list.key({ input: { channelId } }) });
+        queryClient.invalidateQueries({ queryKey: orpc.channel.list.key() });
         setPendingUserIds(null);
         onOpenChange(false);
       },
@@ -64,12 +66,10 @@ export function ManageChannelMembers({ channelId, open, onOpenChange }: ManageCh
     const term = search.trim().toLowerCase();
     if (!term) return true;
 
-    return member.full_name?.toLowerCase().includes(term) || member.email?.toLowerCase().includes(term);
+    return member.name.toLowerCase().includes(term) || member.email.toLowerCase().includes(term);
   });
 
   const toggleMember = (userId: string) => {
-    if (!userId) return;
-
     const next = new Set(selectedUserIds);
     if (next.has(userId)) {
       next.delete(userId);
@@ -101,7 +101,7 @@ export function ManageChannelMembers({ channelId, open, onOpenChange }: ManageCh
 
       const member = (members ?? []).find((candidate) => candidate.id === userId);
 
-      return !isWorkspaceAdmin(member?.roles);
+      return !isWorkspaceAdmin(member?.role);
     });
 
     updateMutation.mutate({ channelId, userIds });
@@ -127,8 +127,8 @@ export function ManageChannelMembers({ channelId, open, onOpenChange }: ManageCh
 
         <div className="max-h-72 overflow-y-auto -mx-2 px-2">
           {filtered.map((member) => {
-            const userId = member.id ?? "";
-            const memberIsAdmin = isWorkspaceAdmin(member.roles);
+            const userId = member.id;
+            const memberIsAdmin = isWorkspaceAdmin(member.role);
             // Admins and the channel creator always keep access, so they can't be toggled.
             const isLocked = memberIsAdmin || userId === createdById;
             const selected = isLocked || selectedUserIds.has(userId);
@@ -144,10 +144,10 @@ export function ManageChannelMembers({ channelId, open, onOpenChange }: ManageCh
                   isLocked ? "cursor-not-allowed opacity-70" : "hover:bg-accent"
                 )}
               >
-                <UserAvatar className="size-8" picture={member.picture} email={member.email} name={member.full_name} />
+                <UserAvatar user={member} />
 
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{member.full_name}</p>
+                  <p className="truncate text-sm font-medium">{member.name}</p>
                   <p className="truncate text-xs text-muted-foreground">{member.email}</p>
                 </div>
 
