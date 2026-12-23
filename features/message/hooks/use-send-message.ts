@@ -50,6 +50,7 @@ export function useSendMessage({ channelId, threadId }: Conversation) {
         createdAt: new Date(),
         editedAt: null,
         deletedAt: null,
+        pinnedAt: null,
         canRestore: false,
         author: { id: author.id, name: author.name, image: author.image },
         reactions: [],

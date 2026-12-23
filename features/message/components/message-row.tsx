@@ -1,12 +1,13 @@
 "use client";
 
-import { MessageSquareIcon } from "lucide-react";
+import { MessageSquareIcon, PinIcon } from "lucide-react";
 import { memo, useRef, useState } from "react";
 import { AttachmentImage } from "@/components/ui/attachment-image";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { UserAvatar } from "@/components/user-avatar";
 import { useCurrentUser } from "@/features/auth/providers/current-user-provider";
 import { SafeContent } from "@/features/message/components/rich-text-editor/safe-content";
+import { usePinMessage } from "@/features/message/hooks/use-pin-message";
 import { useRowActive } from "@/features/message/hooks/use-row-active";
 import { useToggleReaction } from "@/features/message/hooks/use-toggle-reaction";
 import { isOutgoing, type OutgoingMessage } from "@/lib/query/outbox";
@@ -34,6 +35,7 @@ export const MessageRow = memo(function MessageRow({ message, showAuthor, isTabS
   const currentUser = useCurrentUser();
   const rowRef = useRef<HTMLElement>(null);
   const toggleReaction = useToggleReaction(message);
+  const togglePin = usePinMessage(message);
   const { isActive, setIsMenuOpen, rowProps } = useRowActive();
   const [isEditing, setIsEditing] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -101,7 +103,17 @@ export const MessageRow = memo(function MessageRow({ message, showAuthor, isTabS
               </ImageLightbox>
             )}
 
-            {message.editedAt && <span className="text-xs text-muted-foreground">(edited)</span>}
+            {(message.editedAt || message.pinnedAt) && (
+              <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                {message.editedAt && <span>(edited)</span>}
+                {message.pinnedAt && (
+                  <span className="inline-flex items-center gap-1">
+                    <PinIcon aria-hidden className="size-3" />
+                    Pinned
+                  </span>
+                )}
+              </p>
+            )}
 
             <ReactionsBar reactions={message.reactions} onToggle={toggleReaction} />
           </>
@@ -128,6 +140,7 @@ export const MessageRow = memo(function MessageRow({ message, showAuthor, isTabS
           onReact={toggleReaction}
           onEdit={() => setIsEditing(true)}
           onDelete={() => setIsDeleting(true)}
+          onTogglePin={togglePin}
           onOpenThread={onOpenThread}
           onMenuOpenChange={setIsMenuOpen}
         />

@@ -197,6 +197,12 @@ model Message {
   createdAt DateTime  @default(now())
   editedAt  DateTime?
   deletedAt DateTime?
+  /// Set while the message is pinned to its channel.
+  pinnedAt  DateTime?
+
+  /// Every word of the content, normalized by `toSearchWords`. The migration adds
+  /// a full-text index on it, which Prisma can't describe.
+  searchWords String[] @default([])
 
   authorId String
   author   User   @relation(fields: [authorId], references: [id], onDelete: Cascade)
@@ -213,6 +219,7 @@ model Message {
   mentions   MessageMention[]
 
   @@index([channelId, threadId, createdAt, id])
+  @@index([channelId, pinnedAt])
   @@index([threadId, createdAt])
   @@index([authorId])
 }

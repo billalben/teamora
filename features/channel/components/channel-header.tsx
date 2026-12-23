@@ -1,4 +1,5 @@
 import { Skeleton } from "@/components/ui/skeleton";
+import { PinnedMessages } from "@/features/message/components/pinned-messages";
 import { ChannelMenu } from "./channel-menu";
 import { ChannelsTrigger } from "./channels-trigger";
 
@@ -20,6 +21,10 @@ export function ChannelHeader({ channelId, channel }: ChannelHeaderProps) {
       ) : (
         <Skeleton className="h-5 w-32" />
       )}
+
+      <div className="ml-auto">
+        <PinnedMessages channelId={channelId} />
+      </div>
     </header>
   );
 }

@@ -99,11 +99,33 @@ it("sends events with recipients only to those people", async () => {
   await expect.poll(() => mia.events).toEqual([{ type: "unread:changed" }, updated]);
 });
 
-it("ignores anything a client sends", async () => {
+const typing = (threadId: string | null = null) => JSON.stringify({ type: "typing", threadId });
+
+it("tells others who is typing, by their token", async () => {
+  const mia = await join("mia");
+  const otherTab = await join("mia", { clientId: "other-tab" });
+  const ben = await join("ben");
+
+  mia.socket.send(JSON.stringify({ type: "typing", threadId: "thread", userId: "ben" }));
+  // Too soon after the first.
+  mia.socket.send(typing());
+
+  await expect
+    .poll(() => ben.events)
+    .toEqual([{ type: "typing:started", payload: { userId: "mia", threadId: "thread" } }]);
+  await command({ event: updated });
+  await expect.poll(() => ben.events).toHaveLength(2);
+  expect(mia.events).toEqual([updated]);
+  expect(otherTab.events).toEqual([updated]);
+});
+
+it("ignores anything else a client sends", async () => {
   const attacker = await join("zoe");
   const victim = await join("mia");
 
-  attacker.socket.send(JSON.stringify({ type: "workspace:deleted" }));
+  for (const message of [JSON.stringify({ type: "workspace:deleted" }), "nonsense", typing("x".repeat(500))]) {
+    attacker.socket.send(message);
+  }
   await command({ event: updated });
 
   await expect.poll(() => victim.events).toEqual([updated]);
@@ -127,6 +149,17 @@ it("disconnects people who lose access, and refuses the tokens they still hold",
   await new Promise((resolve) => setTimeout(resolve, 5));
   await join("mia");
   expect(remaining.socket.readyState).toBe(WebSocket.OPEN);
+});
+
+it("doesn't pass on typing in a workspace room", async () => {
+  const target = workspaceRoom(randomUUID());
+  const mia = await join("mia", { target });
+  const ben = await join("ben", { target });
+
+  mia.socket.send(typing());
+  await new Promise((resolve) => setTimeout(resolve, 200));
+
+  expect(ben.events.map(({ type }) => type)).not.toContain("typing:started");
 });
 
 it("tracks who is online in a workspace", async () => {

@@ -1,6 +1,14 @@
 "use client";
 
-import { LinkIcon, MessageSquareTextIcon, MoreHorizontalIcon, PencilIcon, Trash2Icon } from "lucide-react";
+import {
+  LinkIcon,
+  MessageSquareTextIcon,
+  MoreHorizontalIcon,
+  PencilIcon,
+  PinIcon,
+  PinOffIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { useParams } from "next/navigation";
 import { toast } from "sonner";
 import { IconButton } from "@/components/icon-button";
@@ -23,6 +31,7 @@ type MessageToolbarProps = {
   onReact: (emoji: string) => void;
   onEdit: () => void;
   onDelete: () => void;
+  onTogglePin: () => void;
   onOpenThread?: (messageId: string) => void;
   /** Keeps the toolbar in place while one of its menus is open. */
   onMenuOpenChange: (open: boolean) => void;
@@ -34,6 +43,7 @@ export function MessageToolbar({
   onReact,
   onEdit,
   onDelete,
+  onTogglePin,
   onOpenThread,
   onMenuOpenChange,
 }: MessageToolbarProps) {
@@ -81,6 +91,10 @@ export function MessageToolbar({
           <DropdownMenuItem onClick={copyLink}>
             <LinkIcon />
             Copy link
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={onTogglePin}>
+            {message.pinnedAt ? <PinOffIcon /> : <PinIcon />}
+            {message.pinnedAt ? "Unpin message" : "Pin message"}
           </DropdownMenuItem>
 
           {canManage && (

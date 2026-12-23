@@ -3,7 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
-import { APIError } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { anonymous, organization } from "better-auth/plugins";
 import { env } from "@/lib/env";
@@ -39,6 +39,23 @@ function validateEmail(user: { email: string; isAnonymous?: unknown }) {
   }
 }
 
+/**
+ * Ignores the cookie of a session that is gone, such as an expired demo. The
+ * guest plugin looks it up after someone signs in or up, and would delete the
+ * cookie of their new session along with it.
+ */
+const ignoreEndedSession = createAuthMiddleware(async (ctx) => {
+  if (!ctx.headers || !/^\/sign-(in|up)\//.test(ctx.path)) return;
+
+  const token = await ctx.getSignedCookie(ctx.context.authCookies.sessionToken.name, ctx.context.secret);
+  const current = token ? await ctx.context.internalAdapter.findSession(token) : null;
+
+  if (current && current.session.expiresAt > new Date()) return;
+
+  // Hooks can replace headers, but not remove them.
+  return { context: { headers: new Headers({ cookie: "" }) } };
+});
+
 export const auth = betterAuth({
   appName: "Teamora",
   baseURL: env.BETTER_AUTH_URL,
@@ -61,6 +78,7 @@ export const auth = betterAuth({
       update: { before: async (user) => validateProfile(user) },
     },
   },
+  hooks: { before: ignoreEndedSession },
   // Demos start through `demo.start`, which adds limits and the sample workspace.
   disabledPaths: ["/sign-in/anonymous", "/delete-anonymous-user"],
   plugins: [

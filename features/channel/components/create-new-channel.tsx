@@ -10,7 +10,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -23,13 +22,32 @@ import { isDefinedError } from "@orpc/client";
 import { useRouter } from "next/navigation";
 import { useCurrentWorkspace } from "@/features/workspace/hooks/use-current-workspace";
 
-export function CreateNewChannel({ idPrefix = "create-channel" }: { idPrefix?: string }) {
+export function CreateNewChannel() {
+  const { isAdmin } = useCurrentWorkspace();
+  const [isOpen, setIsOpen] = useState(false);
+
+  // Only workspace admins can create channels.
+  if (!isAdmin) return null;
+
+  return (
+    <>
+      <Button type="button" variant="outline" className="w-full" onClick={() => setIsOpen(true)}>
+        <PlusIcon className="size-4" />
+        Add Channel
+      </Button>
+
+      <CreateChannelDialog open={isOpen} onOpenChange={setIsOpen} />
+    </>
+  );
+}
+
+type CreateChannelDialogProps = { open: boolean; onOpenChange: (open: boolean) => void };
+
+export function CreateChannelDialog({ open, onOpenChange }: CreateChannelDialogProps) {
   const queryClient = useQueryClient();
 
-  const [openDialog, setOpenDialog] = useState(false);
-
   const router = useRouter();
-  const { workspaceId, isAdmin } = useCurrentWorkspace();
+  const { workspaceId } = useCurrentWorkspace();
 
   const form = useForm<ChannelNameSchemaType>({
     resolver: zodResolver(channelNameSchema),
@@ -44,7 +62,7 @@ export function CreateNewChannel({ idPrefix = "create-channel" }: { idPrefix?: s
         });
 
         form.reset();
-        setOpenDialog(false);
+        onOpenChange(false);
 
         router.push(`/workspace/${workspaceId}/channel/${newChannel.id}`);
       },
@@ -67,29 +85,15 @@ export function CreateNewChannel({ idPrefix = "create-channel" }: { idPrefix?: s
       return;
     }
 
-    setOpenDialog(isOpen);
+    onOpenChange(isOpen);
   };
 
   const onSubmit = (values: ChannelNameSchemaType) => {
     createChannelMutation.mutate({ ...values, workspaceId });
   };
 
-  // Only workspace admins can create channels.
-  if (!isAdmin) {
-    return null;
-  }
-
   return (
-    <Dialog open={openDialog} onOpenChange={handleModalChange}>
-      <DialogTrigger
-        id={`${idPrefix}-trigger`}
-        render={
-          <Button variant="outline" className="w-full">
-            <PlusIcon className="size-4" />
-            Add Channel
-          </Button>
-        }
-      />
+    <Dialog open={open} onOpenChange={handleModalChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Create a Channel</DialogTitle>

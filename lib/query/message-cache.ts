@@ -1,4 +1,5 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import { orpc } from "@/lib/orpc";
 import {
   type InfiniteMessages,
   messageListInfiniteKey,
@@ -111,6 +112,11 @@ export function updateMessage(
 /** Stores a message sent by the server over whatever was cached. */
 export function setMessage(queryClient: QueryClient, message: Message) {
   updateMessage(queryClient, message, () => message);
+}
+
+/** Fetches a channel's pinned messages again, if they are on screen. */
+export function refreshPins(queryClient: QueryClient, channelId: string) {
+  void queryClient.invalidateQueries({ queryKey: orpc.message.pin.list.key({ input: { channelId } }) });
 }
 
 export function toggleReaction(reactions: Reaction[], emoji: string, userId: string) {

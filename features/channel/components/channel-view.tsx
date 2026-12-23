@@ -10,11 +10,12 @@ import { useChatLayout } from "@/features/workspace/providers/chat-layout-provid
 import { LoadError } from "@/components/load-error";
 import { orpc } from "@/lib/orpc";
 import { isDefinedError } from "@orpc/client";
-import { useChannelRealtime } from "@/features/channel/hooks/use-channel-realtime";
+import { ChannelRealtimeProvider } from "@/features/channel/providers/channel-realtime-provider";
 import { useThread } from "@/features/thread/hooks/use-thread";
 
 import { ChannelHeader } from "@/features/channel/components/channel-header";
 import { MessageComposer } from "@/features/message/components/message-composer";
+import { TypingIndicator } from "@/features/message/components/typing-indicator";
 import { MessagesList } from "@/features/message/components/messages-list";
 import { ThreadSheet } from "@/features/thread/components/thread-sheet";
 import { ThreadPanel } from "@/features/thread/components/thread-panel";
@@ -86,8 +87,9 @@ function ChannelPageMain({ channelId }: { channelId: string }) {
         <MessagesList channelId={channelId} />
       </div>
 
-      <div className="px-4 pt-1 pb-4">
+      <div className="px-4 pt-1">
         <MessageComposer channelId={channelId} label={data ? `Message #${data.name}` : "Message"} />
+        <TypingIndicator channelId={channelId} threadId={null} />
       </div>
     </div>
   );
@@ -127,7 +129,10 @@ function ChannelPageMain({ channelId }: { channelId: string }) {
 }
 
 export function ChannelView({ channelId }: { channelId: string }) {
-  useChannelRealtime(channelId);
-
-  return <ChannelPageMain channelId={channelId} />;
+  // The key drops who was typing in the previous channel.
+  return (
+    <ChannelRealtimeProvider key={channelId} channelId={channelId}>
+      <ChannelPageMain channelId={channelId} />
+    </ChannelRealtimeProvider>
+  );
 }

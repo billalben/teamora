@@ -2,12 +2,18 @@
 
 import { ORPCError } from "@orpc/client";
 import usePartySocket from "partysocket/react";
-import { useRef } from "react";
+import { useCallback, useRef } from "react";
 import { env } from "@/lib/env";
 import { orpc } from "@/lib/orpc";
 import { realtimeClientId } from "@/lib/realtime/client-id";
 import { channelRoom, REALTIME_PARTY, workspaceRoom } from "@/lib/realtime/rooms";
-import { ACCESS_REVOKED_CODE, type JoinRoom, type RealtimeEvent, realtimeEventSchema } from "@/schemas/realtime";
+import {
+  ACCESS_REVOKED_CODE,
+  type JoinRoom,
+  type RealtimeEvent,
+  realtimeEventSchema,
+  type TypingMessage,
+} from "@/schemas/realtime";
 
 type UseRealtimeRoomOptions = {
   onEvent: (event: RealtimeEvent) => void;
@@ -53,6 +59,16 @@ export function useRealtimeRoom(target: JoinRoom, { onEvent, onConnect }: UseRea
       if (event) onEvent(event);
     },
   });
+
+  /** Dropped while offline: by the time the socket is back, it is out of date. */
+  const send = useCallback(
+    (message: TypingMessage) => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+    },
+    [socket]
+  );
+
+  return { send };
 }
 
 function parseEvent(data: string): RealtimeEvent | null {

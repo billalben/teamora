@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { pauseMessageRefetches, updateMessage } from "@/lib/query/message-cache";
+import { pauseMessageRefetches, refreshPins, updateMessage } from "@/lib/query/message-cache";
 import type { Message } from "@/schemas/message";
 
 type OptimisticMessageOptions<TVariables, TResult> = {
@@ -43,6 +43,7 @@ export function useOptimisticMessage<TVariables, TResult>(
     },
     onSuccess: (result) => {
       updateMessage(queryClient, message, (current) => settle(current, result));
+      refreshPins(queryClient, message.channelId);
       onSuccess?.();
     },
     onSettled: (_result, _error, _variables, context) => context?.resumeRefetches(),

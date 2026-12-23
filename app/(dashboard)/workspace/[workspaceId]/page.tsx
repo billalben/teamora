@@ -46,7 +46,7 @@ export default async function WorkspacePage({ params }: WorkspacePageProps) {
         </EmptyHeader>
         {isAdmin && (
           <EmptyContent className="mx-auto max-w-xs">
-            <CreateNewChannel idPrefix="empty" />
+            <CreateNewChannel />
           </EmptyContent>
         )}
       </Empty>

@@ -1,4 +1,4 @@
-import { generateCompose, generateThreadSummary } from "./ai";
+import { generateCatchUp, generateCompose, generateThreadSummary } from "./ai";
 import { deleteUpload } from "./attachment";
 import {
   createChannel,
@@ -18,12 +18,15 @@ import {
   createMessage,
   deleteMessage,
   listMessages,
+  listPinnedMessages,
   listThreadReplies,
+  pinMessage,
   restoreMessage,
   toggleMessageReaction,
   updateMessage,
 } from "./message";
 import { createRealtimeToken } from "./realtime";
+import { searchMessages } from "./search";
 import { listChannelUnread, listMentions, markChannelRead, markMentionsRead } from "./unread";
 import { createWorkspace, deleteWorkspace, listWorkspaces, updateWorkspace } from "./workspace";
 
@@ -77,6 +80,11 @@ export const router = {
     update: updateMessage,
     delete: deleteMessage,
     restore: restoreMessage,
+    search: searchMessages,
+    pin: {
+      list: listPinnedMessages,
+      set: pinMessage,
+    },
     thread: {
       list: listThreadReplies,
     },
@@ -93,6 +101,11 @@ export const router = {
   ai: {
     compose: {
       generate: generateCompose,
+    },
+    channel: {
+      catchUp: {
+        generate: generateCatchUp,
+      },
     },
     thread: {
       summary: {

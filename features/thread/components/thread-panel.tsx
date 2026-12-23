@@ -8,6 +8,7 @@ import { LoadError } from "@/components/load-error";
 import { SummarizeThread } from "@/features/ai/components/summarize-thread";
 import { MessageComposer } from "@/features/message/components/message-composer";
 import { MessageItems } from "@/features/message/components/message-items";
+import { TypingIndicator } from "@/features/message/components/typing-indicator";
 import { MessageListSkeleton } from "@/features/message/components/message-list-skeleton";
 import { useJumpToMessage } from "@/features/message/hooks/use-jump-to-message";
 import { useStickToBottom } from "@/features/message/hooks/use-stick-to-bottom";
@@ -93,8 +94,9 @@ function ThreadConversation({ parent, messages }: ThreadMessages) {
         </div>
       </div>
 
-      <div className="px-4 pt-1 pb-4">
+      <div className="px-4 pt-1">
         <MessageComposer channelId={parent.channelId} threadId={parent.id} label="Reply…" />
+        <TypingIndicator channelId={parent.channelId} threadId={parent.id} />
       </div>
     </>
   );

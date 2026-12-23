@@ -23,7 +23,7 @@ type SampleReply = {
   reactions?: Record<string, Teammate[]>;
 };
 
-export type SampleMessage = SampleReply & { replies?: SampleReply[] };
+export type SampleMessage = SampleReply & { replies?: SampleReply[]; isPinned?: boolean };
 
 export type SampleChannel = {
   name: string;
@@ -86,6 +86,7 @@ export const SAMPLE_CHANNELS: SampleChannel[] = [
       {
         from: "maya",
         minutesAgo: 3 * DAY + 5 * HOUR,
+        isPinned: true,
         content: doc(
           "Morning all. Offline mode ships **next Tuesday**. Where things live this week:",
           bullets(
@@ -140,6 +141,7 @@ export const SAMPLE_CHANNELS: SampleChannel[] = [
       {
         from: "maya",
         minutesAgo: 2 * DAY + 4 * HOUR,
+        isPinned: true,
         content: doc(
           "What still has to be true before we launch:",
           bullets(
@@ -223,7 +225,7 @@ export const SAMPLE_CHANNELS: SampleChannel[] = [
   {
     name: "engineering",
     members: ["maya", "theo", "sam"],
-    unread: 0,
+    unread: 6,
     messages: [
       {
         from: "sam",
@@ -289,6 +291,39 @@ export const SAMPLE_CHANNELS: SampleChannel[] = [
             content: doc("Looking now. What happens to edits that haven't synced yet when we turn it off?"),
           },
         ],
+      },
+      {
+        from: "theo",
+        minutesAgo: 58,
+        content: doc("Heads up: sync is stuck on staging. Edits made offline stay in the queue after you reconnect."),
+        reactions: { "👀": ["sam", "maya"] },
+      },
+      {
+        from: "sam",
+        minutesAgo: 51,
+        content: doc(
+          "Found it. The retry timer stops when the tab goes to sleep and never starts again. Nothing is lost: a reload sends everything."
+        ),
+      },
+      {
+        from: "maya",
+        minutesAgo: 44,
+        content: doc("Does this block Tuesday?"),
+      },
+      {
+        from: "sam",
+        minutesAgo: 38,
+        content: doc(
+          "No. The fix is small: listen for `visibilitychange` and restart the timer. I'll open a pull request today.",
+          "I would hold the **battery saver** work until after the launch, though. It touches the same code."
+        ),
+        reactions: { "👍": ["maya", "theo"] },
+      },
+      {
+        from: "maya",
+        minutesAgo: 31,
+        content: doc("Agreed, battery saver moves to January. Theo, can you test the fix on a phone before we merge?"),
+        reactions: { "✅": ["theo"] },
       },
     ],
   },

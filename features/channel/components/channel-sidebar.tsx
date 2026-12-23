@@ -7,6 +7,7 @@ import { CreateWorkspace } from "@/features/workspace/components/create-workspac
 
 import { ChannelList } from "./channel-list";
 import { CreateNewChannel } from "./create-new-channel";
+import { SearchButton } from "@/features/search/components/search-button";
 import { MentionsLink } from "@/features/unread/components/mentions-link";
 import { WorkspaceHeader } from "@/features/workspace/components/workspace-header";
 import { WorkspaceMembersList } from "@/features/workspace/components/workspace-members-list";
@@ -30,9 +31,9 @@ export function ChannelSidebar() {
         <WorkspaceHeader />
       </div>
 
-      <div className="px-4 py-2">
-        {/* Create New Channel */}
-        <CreateNewChannel idPrefix="sidebar" />
+      <div className="space-y-2 px-4 py-2">
+        <SearchButton />
+        <CreateNewChannel />
       </div>
 
       {/* Channel List */}

@@ -27,7 +27,7 @@ Always use **pnpm**. The lockfile is `pnpm-lock.yaml`.
 ### Folder layout
 
 - `app/` — routes, layouts and API handlers only. Keep pages thin; UI belongs in `features/`.
-- `features/<name>/` — `ai`, `auth`, `channel`, `marketing`, `message`, `thread`, `unread`, `workspace`. Each holds its own `components/`, `hooks/`, `providers/` and `lib/` as needed.
+- `features/<name>/` — `ai`, `auth`, `channel`, `marketing`, `message`, `realtime`, `search`, `thread`, `unread`, `workspace`. Each holds its own `components/`, `hooks/`, `providers/` and `lib/` as needed.
 - `server/` — oRPC `router/`, `middlewares/`, `services/`, and server-only clients (Prisma, Arcjet, UploadThing).
 - `schemas/` — Zod schemas shared by the client, the server and the realtime worker.
 - `components/` — `ui/` (shadcn) and components shared across features.
@@ -66,6 +66,16 @@ Users, sessions and organizations live in our own database. **Organizations are 
 
 PostgreSQL via `@prisma/adapter-pg` with `DATABASE_URL` from env. No connection pooling library — uses the `pg` driver directly through Prisma's adapter.
 
+### Search
+
+- Always write a message's content with `toContentColumns` (`server/services/messages.ts`), so `searchWords` stays in step.
+- The full-text index on `searchWords` exists only in the `search_and_pins` migration, because Prisma can't describe it. Don't let a new migration drop it.
+- Search filters by `accessibleChannels` before it looks at messages.
+
+### AI
+
+Treat what a model writes as untrusted. Render it with `SummaryText`, which loads no images, and build links from our own IDs (`features/ai/lib/citations.ts`).
+
 ### File uploads
 
 UploadThing handles file uploads. The router is defined in `app/api/uploadthing/core.ts`. The `utapi` instance (`server/uploadthing.ts`) is used for server-side operations like deletion. `/api/uploadthing` is excluded from the proxy's bot detection.
@@ -76,7 +86,7 @@ An `Attachment` row records who uploaded each file. Messages reference attachmen
 
 `realtime/index.ts` is a Cloudflare Worker with one Durable Object room per workspace and per channel.
 
-- Clients only listen, through `features/realtime/hooks/use-realtime-room.ts`. Never send events from the client.
+- Clients only listen, through `features/realtime/hooks/use-realtime-room.ts`. Never send events from the client. Typing is the only exception (`typingMessageSchema`): the Worker takes the user from the token.
 - Procedures publish with `notifyRoom` (`server/services/realtime.ts`) after the database write. When a change takes access away from someone, pass `disconnect` too.
 - The workspace room holds everyone. For anything about a single channel, pass `recipients` (see `listChannelAudience`), so private channels stay private.
 - Room tokens live in `lib/realtime/token.ts`. `REALTIME_SECRET` must match in the app and the Worker.
@@ -92,6 +102,7 @@ Custom query client (`lib/query/client.ts`) uses oRPC's `StandardRPCJsonSerializ
 - Unread counts come from `channel.unread.list`. Change them on the client only through `lib/query/unread-cache.ts`.
 - `useReadPosition` marks a channel as read while its end is on screen. Thread replies never count as unread, but mentions in them do.
 - Unsent messages live in the outbox (`lib/query/outbox.ts`), not in the message cache. A failed one stays in the list until it is retried, edited or discarded.
+- Pinned messages come from `message.pin.list`. Call `refreshPins` when a message changes.
 - Drafts are stored per user and conversation in `features/message/lib/drafts.ts`.
 - The open thread and linked message are URL parameters (`?thread=`, `?message=`). Use `useThread` and `messagePath`, never local state.
 

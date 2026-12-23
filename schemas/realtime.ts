@@ -5,7 +5,15 @@ const messagePayload = z.object({ message: messageSchema });
 const userPayload = z.object({ userId: z.string() });
 const channelPayload = z.object({ channelId: z.string() });
 
-/** Everything a client can receive. Clients never send events; the app server does. */
+/**
+ * The only thing a client can send, in a channel room. The room adds who it is
+ * from, and nothing is stored.
+ */
+export const typingMessageSchema = z.object({ type: z.literal("typing"), threadId: z.string().max(64).nullable() });
+
+export type TypingMessage = z.infer<typeof typingMessageSchema>;
+
+/** Everything a client can receive. All but typing comes from the app server. */
 export const realtimeEventSchema = z.discriminatedUnion("type", [
   // Channel room. Threads share it: a reply is a message with `threadId` set.
   z.object({ type: z.literal("message:created"), payload: messagePayload }),
@@ -17,6 +25,10 @@ export const realtimeEventSchema = z.discriminatedUnion("type", [
       threadId: z.string().nullable(),
       reactions: z.array(reactionSchema),
     }),
+  }),
+  z.object({
+    type: z.literal("typing:started"),
+    payload: z.object({ userId: z.string(), threadId: z.string().nullable() }),
   }),
 
   // Workspace room. These only say what changed: clients refetch, so everyone

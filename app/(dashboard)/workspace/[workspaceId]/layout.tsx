@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { ChannelSidebar } from "@/features/channel/components/channel-sidebar";
+import { CommandMenuProvider } from "@/features/search/providers/command-menu-provider";
 import { ChatLayoutProvider } from "@/features/workspace/providers/chat-layout-provider";
 import { WorkspaceRealtimeProvider } from "@/features/workspace/providers/workspace-realtime-provider";
 import { UnreadTitle } from "@/features/unread/components/unread-title";
@@ -34,13 +35,15 @@ export default async function WorkspaceLayout({ children, params }: WorkspaceLay
     <HydrateClient client={queryClient}>
       <UnreadTitle />
       <WorkspaceRealtimeProvider workspaceId={workspaceId}>
-        <ChatLayoutProvider
-          sidebar={<ChannelSidebar />}
-          initialState={parseChatLayoutState(storedChatLayout)}
-          hasStoredState={storedChatLayout !== undefined}
-        >
-          {children}
-        </ChatLayoutProvider>
+        <CommandMenuProvider>
+          <ChatLayoutProvider
+            sidebar={<ChannelSidebar />}
+            initialState={parseChatLayoutState(storedChatLayout)}
+            hasStoredState={storedChatLayout !== undefined}
+          >
+            {children}
+          </ChatLayoutProvider>
+        </CommandMenuProvider>
       </WorkspaceRealtimeProvider>
     </HydrateClient>
   );

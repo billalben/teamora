@@ -3,6 +3,7 @@ import { Prisma } from "@/lib/generated/prisma/client";
 import { channelRoom, workspaceRoom } from "@/lib/realtime/rooms";
 import { isRichTextEmpty } from "@/lib/rich-text/is-empty";
 import { collectMentions } from "@/lib/rich-text/mentions";
+import { channelIdSchema } from "@/schemas/channel";
 import {
   createMessageSchema,
   isMessageEmpty,
@@ -11,6 +12,7 @@ import {
   messageSchema,
   reactionSchema,
   type RichText,
+  pinMessageSchema,
   toggleMessageReactionSchema,
   updateMessageSchema,
 } from "@/schemas/message";
@@ -24,17 +26,16 @@ import {
 import { prisma } from "@/server/prisma";
 import { deleteFiles } from "@/server/services/attachments";
 import { getAccessibleMessage, getChannelAccess, listChannelAudience } from "@/server/services/channel-access";
-import { messageSelect, toMessage } from "@/server/services/messages";
+import { messageSelect, toContentColumns, toMessage } from "@/server/services/messages";
 import { notifyRoom, notifyUnreadChanged } from "@/server/services/realtime";
 
+const MAX_PINS = 50;
 const NO_CHANNEL_ACCESS = "This channel doesn't exist or you don't have access to it.";
 
 const readBase = base.use(requiredAuthMiddleware).use(standardSecurityMiddleware).use(readSecurityMiddleware);
 const writeBase = base.use(requiredAuthMiddleware).use(standardSecurityMiddleware).use(writeSecurityMiddleware);
 
-const toJson = (content: RichText) => content as Prisma.InputJsonObject;
-
-/** Deletes, edits and restores all reach clients as the message's new state. */
+/** Deletes, edits, restores and pins all reach clients as the message's new state. */
 function notifyMessage(type: "message:created" | "message:updated", message: Message) {
   return notifyRoom(channelRoom(message.channelId), { event: { type, payload: { message } } });
 }
@@ -94,7 +95,7 @@ export const createMessage = writeBase
     try {
       const row = await prisma.message.create({
         data: {
-          content: toJson(input.content),
+          ...toContentColumns(input.content),
           channel: { connect: { id: input.channelId } },
           thread: input.threadId ? { connect: { id: input.threadId } } : undefined,
           author: { connect: { id: context.user.id } },
@@ -196,7 +197,7 @@ export const updateMessage = writeBase
     const row = await prisma.message.update({
       where: { id: message.id },
       data: {
-        content: toJson(input.content),
+        ...toContentColumns(input.content),
         mentions: {
           deleteMany: { userId: { notIn: mentionedIds } },
           // People who were already mentioned keep their read state.
@@ -244,7 +245,7 @@ export const deleteMessage = writeBase
 
     const row = await prisma.message.update({
       where: { id: message.id },
-      data: { deletedAt: new Date(), attachment: message.attachment ? { delete: true } : undefined },
+      data: { deletedAt: new Date(), pinnedAt: null, attachment: message.attachment ? { delete: true } : undefined },
       select: messageSelect,
     });
 
@@ -350,4 +351,71 @@ export const toggleMessageReaction = writeBase
     });
 
     return { messageId: message.id, reactions };
+  });
+
+export const listPinnedMessages = readBase
+  .route({
+    method: "GET",
+    path: "/channels/:channelId/pins",
+    summary: "List Pinned Messages",
+    description: "Messages and replies pinned to a channel, latest pin first.",
+    tags: ["Message"],
+  })
+  .input(channelIdSchema)
+  .output(z.array(messageSchema))
+  .handler(async ({ input, context, errors }) => {
+    if (!(await getChannelAccess(context.user.id, input.channelId))) {
+      throw errors.NOT_FOUND({ message: NO_CHANNEL_ACCESS });
+    }
+
+    const messages = await prisma.message.findMany({
+      where: { channelId: input.channelId, pinnedAt: { not: null } },
+      select: messageSelect,
+      orderBy: [{ pinnedAt: "desc" }, { id: "desc" }],
+    });
+
+    return messages.map(toMessage);
+  });
+
+export const pinMessage = writeBase
+  .route({
+    method: "PUT",
+    path: "/messages/:messageId/pin",
+    summary: "Pin Message",
+    description: "Pins or unpins a message. Everyone who can read the channel may do it.",
+    tags: ["Message"],
+  })
+  .input(pinMessageSchema)
+  .output(messageSchema)
+  .handler(async ({ input, context, errors }) => {
+    const message = await getAccessibleMessage(context.user.id, input.messageId);
+
+    if (!message) {
+      throw errors.NOT_FOUND();
+    }
+
+    if (input.isPinned) {
+      if (message.deletedAt) {
+        throw errors.BAD_REQUEST({ message: "You can't pin a deleted message." });
+      }
+
+      const pins = await prisma.message.count({
+        where: { channelId: message.channelId, pinnedAt: { not: null }, id: { not: message.id } },
+      });
+
+      if (pins >= MAX_PINS) {
+        throw errors.BAD_REQUEST({ message: `A channel can have ${MAX_PINS} pinned messages. Unpin one first.` });
+      }
+    }
+
+    const row = await prisma.message.update({
+      where: { id: message.id },
+      data: { pinnedAt: input.isPinned ? new Date() : null },
+      select: messageSelect,
+    });
+    const updated = toMessage(row);
+
+    await notifyMessage("message:updated", updated);
+
+    return updated;
   });

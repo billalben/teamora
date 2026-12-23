@@ -59,6 +59,9 @@ It is designed for small product and engineering teams who want a focused, fast 
 - **Keyboard friendly** — the arrow keys move between messages, and Tab reaches each one's actions.
 - **Unread messages** — channels with news turn bold and show a count, and a "New" line marks where you left off. Reading to the end clears it in all your tabs.
 - **Mentions** — type `@` to name someone who can read the channel. Mentions collect in an inbox that opens the exact message, and the browser tab shows how many are waiting.
+- **Search** — finds messages and replies by the start of any word, ignoring case and accents, and can be narrowed to a channel or a person. Results only ever come from channels you can open.
+- **Command menu** — `⌘K` or `Ctrl+K` jumps to a channel, person or workspace, searches messages, and runs common actions.
+- **Pinned messages** — keep important messages one click away for everyone in the channel.
 - **Reactions** — react with emoji for quick, low-noise feedback.
 - **Image sharing** — attach screenshots and images and view them full size in a lightbox.
 - **Soft-delete & restore** — deleting a message hides it as a tombstone; the author can restore its text, and anyone else can never read the original body.
@@ -66,13 +69,14 @@ It is designed for small product and engineering teams who want a focused, fast 
 ### Realtime
 
 - Messages, replies, and reactions sync instantly for everyone in a channel.
-- Live presence shows who is online and active.
+- Live presence shows who is online and active, and who is typing in a channel or thread.
 - Optimistic updates mean your own messages appear immediately — the server never echoes an event back to the sender.
 - Built on Cloudflare Durable Objects via PartyKit's `partyserver`, with connection hibernation for efficiency.
 
 ### AI
 
 - **Thread summaries** — reads the root message and every reply, then streams back a short summary with decisions and next steps. Summaries are grounded in the thread only, so facts are never invented, and names, ticket IDs, and terminology are preserved.
+- **Catch-up** — after five or more new messages, summarizes what you missed in a channel, threads included. Every point links to the messages it comes from.
 - **Compose assistant** — rewrites and tightens a draft in place while leaving links and code blocks untouched. Suggestions can be accepted or declined before sending.
 - Model-agnostic: powered by any model available through OpenRouter.
 
@@ -144,7 +148,7 @@ Teamora is a single Next.js application that also owns a type-safe RPC layer, wi
 
 - Each chat room runs in a Cloudflare **Durable Object** (`realtime/index.ts`), giving a single source of truth per room.
 - The Worker has no database, so the app decides who may connect. It checks access, then signs a token that is valid for one user, one room and 60 seconds.
-- Clients only listen. After saving a change, the app server publishes the event to the room with a shared secret, and skips the browser tab that made the change because it has already applied it.
+- Clients only listen, with one exception: they can say that their user is typing. The room takes the name from the token, limits how often it passes this on, and stores nothing. After saving a change, the app server publishes the event to the room with a shared secret, and skips the browser tab that made the change because it has already applied it.
 - Unread counts travel through the workspace room, addressed only to people who can open the channel, so nobody learns about activity in a private channel.
 - Losing access closes live connections at once: leaving, being removed, a role change, or a deleted channel or workspace. Every connection is also renewed after 15 minutes, which repeats the access check.
 - Clients refetch when they reconnect, so nothing sent in between is lost.
@@ -335,15 +339,18 @@ All procedures are defined with oRPC and served from `/rpc`. Every procedure bel
 
 ### Messages, threads & reactions
 
-| Procedure                 | Method | Path                             | Description                        |
-| ------------------------- | ------ | -------------------------------- | ---------------------------------- |
-| `message.create`          | POST   | `/messages`                      | Create a message or thread reply   |
-| `message.list`            | GET    | `/messages`                      | Cursor-paginated channel messages  |
-| `message.update`          | PUT    | `/messages/:messageId`           | Edit an authored message           |
-| `message.delete`          | DELETE | `/messages/:messageId`           | Soft-delete an authored message    |
-| `message.restore`         | POST   | `/messages/:messageId/restore`   | Restore a soft-deleted message     |
-| `message.thread.list`     | GET    | `/messages/:messageId/thread`    | List a thread's parent and replies |
-| `message.reaction.toggle` | POST   | `/messages/:messageId/reactions` | Toggle an emoji reaction           |
+| Procedure                 | Method | Path                              | Description                        |
+| ------------------------- | ------ | --------------------------------- | ---------------------------------- |
+| `message.create`          | POST   | `/messages`                       | Create a message or thread reply   |
+| `message.list`            | GET    | `/messages`                       | Cursor-paginated channel messages  |
+| `message.update`          | PUT    | `/messages/:messageId`            | Edit an authored message           |
+| `message.delete`          | DELETE | `/messages/:messageId`            | Soft-delete an authored message    |
+| `message.restore`         | POST   | `/messages/:messageId/restore`    | Restore a soft-deleted message     |
+| `message.thread.list`     | GET    | `/messages/:messageId/thread`     | List a thread's parent and replies |
+| `message.reaction.toggle` | POST   | `/messages/:messageId/reactions`  | Toggle an emoji reaction           |
+| `message.pin.list`        | GET    | `/channels/:channelId/pins`       | List a channel's pinned messages   |
+| `message.pin.set`         | PUT    | `/messages/:messageId/pin`        | Pin or unpin a message             |
+| `message.search`          | GET    | `/workspaces/:workspaceId/search` | Search messages the user can read  |
 
 ### Attachments
 
@@ -359,10 +366,11 @@ All procedures are defined with oRPC and served from `/rpc`. Every procedure bel
 
 ### AI
 
-| Procedure                    | Method | Path                   | Description                      |
-| ---------------------------- | ------ | ---------------------- | -------------------------------- |
-| `ai.thread.summary.generate` | GET    | `/ai/thread/summary`   | Stream a summary of a thread     |
-| `ai.compose.generate`        | POST   | `/ai/compose/generate` | Stream a rewritten message draft |
+| Procedure                     | Method | Path                   | Description                         |
+| ----------------------------- | ------ | ---------------------- | ----------------------------------- |
+| `ai.thread.summary.generate`  | GET    | `/ai/thread/summary`   | Stream a summary of a thread        |
+| `ai.channel.catchUp.generate` | GET    | `/ai/channel/catch-up` | Stream a summary of missed messages |
+| `ai.compose.generate`         | POST   | `/ai/compose/generate` | Stream a rewritten message draft    |
 
 ---
 
@@ -373,7 +381,7 @@ The schema lives in `prisma/schema.prisma`. Users and workspaces are ordinary ta
 - **User, Session, Account, Verification** — managed by Better Auth. `isAnonymous` marks demo guests.
 - **Organization, Member, Invitation** — workspaces, roles and pending invitations. The organization ID is the workspace ID.
 - **Channel, ChannelMember** — channels belong to a workspace and are unique by name within it. Channel access is tied to the workspace membership, so leaving a workspace also removes channel access.
-- **Message** — Tiptap JSON content, with `editedAt` and a soft-delete `deletedAt`. `threadId` points a reply at its parent.
+- **Message** — Tiptap JSON content, with `editedAt` and a soft-delete `deletedAt`. `threadId` points a reply at its parent, `pinnedAt` marks a pinned message, and `searchWords` holds its words for the full-text index.
 - **Attachment** — an uploaded image, its owner and the message it was sent with.
 - **MessageReaction** — one row per user, message and emoji.
 - **ChannelRead** — how far each user has read in a channel.
@@ -392,7 +400,7 @@ Security is enforced in depth rather than at a single gateway.
 - **One channel access rule** — every channel, message, thread, reaction and AI procedure goes through `server/services/channel-access.ts`.
 - **Tiered rate limiting** — Arcjet sliding-window rules are applied per operation class: reads (180/min), writes (50/min), heavy writes (8/min), and AI generation (6/min).
 - **Demo limits** — five demo starts per 10 minutes and ten AI requests per hour for each IP address, five uploads per guest, and a cap on active guests.
-- **Authenticated realtime** — sockets need a signed, single-room token, and only the app server can publish. See [Realtime model](#realtime-model).
+- **Authenticated realtime** — sockets need a signed, single-room token, and only the app server can publish. Typing is the one thing a client can send. See [Realtime model](#realtime-model).
 - **Upload ownership** — every upload is recorded with its owner. Only the owner can attach it, once, or delete it.
 - **Input validation** — every procedure validates input with Zod schemas in `schemas/`.
 - **Safe deletion** — soft deletes are redacted before leaving the server, so deleted content is never recoverable by other members.

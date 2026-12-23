@@ -55,6 +55,8 @@ export const reactionSchema = z.object({
   userId: z.string(),
 });
 
+export const pinMessageSchema = messageIdSchema.extend({ isPinned: z.boolean() });
+
 /** A message as sent to clients, over RPC and realtime alike. */
 export const messageSchema = z.object({
   id: z.string(),
@@ -66,6 +68,7 @@ export const messageSchema = z.object({
   createdAt: z.coerce.date(),
   editedAt: z.coerce.date().nullable(),
   deletedAt: z.coerce.date().nullable(),
+  pinnedAt: z.coerce.date().nullable(),
   /** Deleted, with text left to bring back. Images are gone for good. */
   canRestore: z.boolean(),
   author: publicUserSchema,

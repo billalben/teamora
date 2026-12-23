@@ -17,8 +17,10 @@ import {
   onReturnToComposer,
   saveDraft,
 } from "@/features/message/lib/drafts";
+import { useTyping } from "@/features/channel/providers/channel-realtime-provider";
 import { useIsHydrated } from "@/hooks/use-is-hydrated";
 import { orpc } from "@/lib/orpc";
+import { isRichTextEmpty } from "@/lib/rich-text/is-empty";
 import { isMessageEmpty } from "@/schemas/message";
 import { AttachmentChip } from "./attachment-chip";
 
@@ -44,6 +46,7 @@ function Composer({ storageKey, channelId, threadId, label }: MessageComposerPro
   const editorRef = useRef<RichTextEditorHandle>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(() => loadDraft(storageKey));
+  const { notifyTyping } = useTyping();
   const { send } = useSendMessage({ channelId, threadId: threadId ?? null });
   const { uploadImage, preview } = useImageUpload((attachment) => setDraft((current) => ({ ...current, attachment })));
 
@@ -90,7 +93,10 @@ function Composer({ storageKey, channelId, threadId, label }: MessageComposerPro
       ref={editorRef}
       channelId={channelId}
       initialContent={content}
-      onChange={(next) => setDraft((current) => ({ ...current, content: next }))}
+      onChange={(next) => {
+        setDraft((current) => ({ ...current, content: next }));
+        if (!isRichTextEmpty(next)) notifyTyping(threadId ?? null);
+      }}
       onSubmit={handleSubmit}
       onImage={handleImage}
       label={label}

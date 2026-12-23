@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Prisma } from "@/lib/generated/prisma/client";
 import { collectMentions } from "@/lib/rich-text/mentions";
 import type { RichText } from "@/schemas/message";
+import { toContentColumns } from "@/server/services/messages";
 import { prisma } from "@/server/prisma";
 import {
   DEMO_EMAIL_DOMAIN,
@@ -57,8 +58,9 @@ export async function createSampleWorkspace(ownerId: string) {
       channelId,
       threadId,
       authorId: teammateId(message.from),
-      content: content as Prisma.InputJsonObject,
+      ...toContentColumns(content),
       createdAt,
+      pinnedAt: message.isPinned ? createdAt : null,
     });
 
     if (collectMentions(content).length > 0) {

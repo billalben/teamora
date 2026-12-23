@@ -15,6 +15,8 @@ const channelCalls = {
   "read a thread": (user) => as(user).message.thread.list({ messageId: world.message.id }),
   "post a message": (user) => as(user).message.create({ channelId: world.channelId, content: text("Hi") }),
   "react to a message": (user) => as(user).message.reaction.toggle({ messageId: world.message.id, emoji: "👍" }),
+  "pin a message": (user) => as(user).message.pin.set({ messageId: world.message.id, isPinned: true }),
+  "see pinned messages": (user) => as(user).message.pin.list({ channelId: world.channelId }),
   "see who can read it": (user) => as(user).channel.audience({ channelId: world.channelId }),
   "mark it as read": (user) =>
     as(user)
@@ -39,6 +41,13 @@ describe.each(Object.entries(channelCalls))("%s", (_name, call) => {
 
 it("refuses AI summaries of threads the user can't read", async () => {
   await expectError(as(world.bystander).ai.thread.summary.generate({ messageId: world.message.id }), "NOT_FOUND");
+});
+
+it("refuses AI catch-ups of channels the user can't read", async () => {
+  const input = { channelId: world.channelId, since: new Date(0) };
+
+  await expectError(as(world.bystander).ai.channel.catchUp.generate(input), "NOT_FOUND");
+  await expectError(as(world.outsider).ai.channel.catchUp.generate(input), "NOT_FOUND");
 });
 
 it("hides private channels from the channel list", async () => {

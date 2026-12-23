@@ -10,6 +10,7 @@ export const createMessage = (id: string, overrides: Partial<Message> = {}): Mes
   createdAt: new Date(2026, 0, 15, 12),
   editedAt: null,
   deletedAt: null,
+  pinnedAt: null,
   canRestore: false,
   author: { id: "user-1", name: "Mia", image: null },
   reactions: [],

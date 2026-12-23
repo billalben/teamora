@@ -7,6 +7,7 @@ import {
   type RealtimeEvent,
   type RoomCommand,
   roomCommandSchema,
+  typingMessageSchema,
 } from "@/schemas/realtime";
 
 /**
@@ -15,18 +16,22 @@ import {
  */
 const MAX_CONNECTION_AGE_MS = 15 * 60 * 1000;
 
+/** Typing is repeated while someone types. Anything faster is dropped. */
+const MIN_TYPING_INTERVAL_MS = 1_000;
+const MAX_CLIENT_MESSAGE_LENGTH = 200;
+
 // Set by the Worker from a verified token, replacing anything the client sent.
 const USER_ID_HEADER = "x-room-user-id";
 const ISSUED_AT_HEADER = "x-room-token-issued-at";
 
 const REVOCATIONS_KEY = "revocations";
 
-type ConnectionState = { userId: string; clientId: string | null; connectedAt: number };
+type ConnectionState = { userId: string; clientId: string | null; connectedAt: number; lastTypingAt?: number };
 type Revocations = Record<string, number>;
 
 /**
  * One room per workspace and per channel. The app server decides who may join
- * and what is broadcast; a client can only listen.
+ * and what is broadcast; a client can only listen, and say that its user is typing.
  */
 export class Chat extends Server<Env> {
   static options = {
@@ -60,6 +65,25 @@ export class Chat extends Server<Env> {
     }
 
     this.broadcastPresence();
+  }
+
+  /** Tells others in the channel that someone is typing. Who it is comes from their token. */
+  onMessage(connection: Connection<ConnectionState>, data: string | ArrayBuffer | ArrayBufferView) {
+    const { state } = connection;
+    const now = Date.now();
+
+    if (!state || isWorkspaceRoom(this.name)) return;
+    if (typeof data !== "string" || data.length > MAX_CLIENT_MESSAGE_LENGTH) return;
+    if (now - (state.lastTypingAt ?? 0) < MIN_TYPING_INTERVAL_MS) return;
+
+    const message = typingMessageSchema.safeParse(parseJson(data));
+    if (!message.success) return;
+
+    connection.setState({ ...state, lastTypingAt: now });
+    this.send(
+      { type: "typing:started", payload: { userId: state.userId, threadId: message.data.threadId } },
+      { excludeUserId: state.userId }
+    );
   }
 
   onClose() {
@@ -106,7 +130,11 @@ export class Chat extends Server<Env> {
 
   private send(
     event: RealtimeEvent,
-    { excludeClientId, recipients }: Pick<RoomCommand, "excludeClientId" | "recipients"> = {}
+    {
+      excludeClientId,
+      excludeUserId,
+      recipients,
+    }: Pick<RoomCommand, "excludeClientId" | "recipients"> & { excludeUserId?: string } = {}
   ) {
     const message = JSON.stringify(event);
 
@@ -114,6 +142,7 @@ export class Chat extends Server<Env> {
       // A closing connection stays listed until the client confirms, and sending to it throws.
       if (connection.readyState !== WebSocket.OPEN) continue;
       if (excludeClientId && connection.state?.clientId === excludeClientId) continue;
+      if (excludeUserId && connection.state?.userId === excludeUserId) continue;
       if (recipients && !recipients.includes(connection.state?.userId ?? "")) continue;
 
       connection.send(message);
@@ -151,6 +180,14 @@ export class Chat extends Server<Env> {
     }
 
     this.send({ type: "presence:updated", payload: { userIds: [...userIds] } });
+  }
+}
+
+function parseJson(data: string): unknown {
+  try {
+    return JSON.parse(data);
+  } catch {
+    return null;
   }
 }
 

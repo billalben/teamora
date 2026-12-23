@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useCurrentUser } from "@/features/auth/providers/current-user-provider";
+import { findMissed } from "@/features/unread/lib/missed-messages";
 import { useIsPageVisible } from "@/hooks/use-is-page-visible";
 import { orpc } from "@/lib/orpc";
 import { markRead, refreshUnread, unreadKey, updateChannelUnread } from "@/lib/query/unread-cache";
@@ -20,9 +21,11 @@ type ReadPositionOptions = {
   hasOlder: boolean;
 };
 
+type Progress = { isCaughtUp: boolean; leftOffAt: Date | null; caughtUpAt: Date | null };
+
 /**
- * Marks a channel as read while someone looks at its end. Returns the first
- * message that was new when they arrived, to show where to start reading.
+ * Marks a channel as read while someone looks at its end. Returns what was new
+ * when they arrived, and the first of those messages, to show where to start.
  */
 export function useReadPosition({ channelId, messages, isAtEnd, hasOlder }: ReadPositionOptions) {
   const queryClient = useQueryClient();
@@ -32,9 +35,10 @@ export function useReadPosition({ channelId, messages, isAtEnd, hasOlder }: Read
   const isReading = useIsPageVisible() && isAtEnd;
 
   // Where the reader left off. It stays put while they read, so the divider doesn't follow them.
-  const [{ isCaughtUp, leftOffAt }, setProgress] = useState<{ isCaughtUp: boolean; leftOffAt: Date | null }>({
+  const [{ isCaughtUp, leftOffAt, caughtUpAt }, setProgress] = useState<Progress>({
     isCaughtUp: false,
     leftOffAt: null,
+    caughtUpAt: null,
   });
 
   const { mutate: markChannelRead } = useMutation({
@@ -64,10 +68,11 @@ export function useReadPosition({ channelId, messages, isAtEnd, hasOlder }: Read
       return;
     }
 
-    setProgress((progress) => ({
-      isCaughtUp: true,
-      leftOffAt: hasNew && !progress.isCaughtUp ? unread.lastReadAt : progress.leftOffAt,
-    }));
+    setProgress((progress) =>
+      hasNew && !progress.isCaughtUp
+        ? { isCaughtUp: true, leftOffAt: unread.lastReadAt, caughtUpAt: newest.createdAt }
+        : { ...progress, isCaughtUp: true }
+    );
 
     if (hasNew) markChannelRead(newest);
   });
@@ -76,18 +81,10 @@ export function useReadPosition({ channelId, messages, isAtEnd, hasOlder }: Read
 
   useEffect(() => catchUp(), [isLoaded, isReading, newest?.id]);
 
-  const newSince = hasNew && !isCaughtUp ? unread.lastReadAt : leftOffAt;
+  const isArriving = hasNew && !isCaughtUp;
+  const since = isArriving ? unread.lastReadAt : leftOffAt;
 
-  return { firstNewId: newSince && findFirstNew(messages, newSince, currentUserId, hasOlder) };
-}
+  if (!since) return { firstNewId: null, missed: null };
 
-function findFirstNew(messages: Message[], since: Date, currentUserId: string, hasOlder: boolean) {
-  const later = messages.filter(({ createdAt }) => createdAt > since);
-
-  // Once someone has answered, nothing is new to them any more.
-  if (later.some(({ author }) => author.id === currentUserId)) return null;
-  // The first new message is further up than what is loaded.
-  if (hasOlder && later.length === messages.length) return null;
-
-  return later.find(({ deletedAt }) => !deletedAt)?.id ?? null;
+  return findMissed({ messages, since, until: isArriving ? null : caughtUpAt, currentUserId, hasOlder });
 }
