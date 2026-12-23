@@ -1,9 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
-// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
-
 generator client {
   provider = "prisma-client"
   output   = "../lib/generated/prisma"
@@ -13,106 +7,289 @@ datasource db {
   provider = "postgresql"
 }
 
+// ---------------------------------------------------------------------------
+// Authentication and workspaces. Field names are defined by Better Auth.
+// ---------------------------------------------------------------------------
+
+model User {
+  id            String   @id
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  image         String?
+  /// A temporary guest account created by the demo.
+  isAnonymous   Boolean? @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  sessions          Session[]
+  accounts          Account[]
+  memberships       Member[]
+  sentInvitations   Invitation[]
+  createdChannels   Channel[]
+  messages          Message[]
+  attachments       Attachment[]
+  reactions         MessageReaction[]
+  channelReads      ChannelRead[]
+  mentions          MessageMention[]
+  performedActivity WorkspaceActivity[] @relation("ActivityActor")
+  subjectOfActivity WorkspaceActivity[] @relation("ActivityTarget")
+
+  @@index([isAnonymous, createdAt])
+}
+
+model Session {
+  id                   String   @id
+  token                String   @unique
+  expiresAt            DateTime
+  ipAddress            String?
+  userAgent            String?
+  activeOrganizationId String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+}
+
+/// A workspace. Named `Organization` because Better Auth owns the table.
+model Organization {
+  id        String   @id
+  name      String
+  slug      String   @unique
+  logo      String?
+  metadata  String?
+  createdAt DateTime @default(now())
+
+  members     Member[]
+  invitations Invitation[]
+  channels    Channel[]
+  activity    WorkspaceActivity[]
+}
+
+model Member {
+  id        String   @id
+  /// owner | admin | member
+  role      String   @default("member")
+  createdAt DateTime @default(now())
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  channels ChannelMember[]
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+}
+
+model Invitation {
+  id        String   @id
+  email     String
+  role      String?
+  /// pending | accepted | rejected | canceled
+  status    String   @default("pending")
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  inviterId String
+  inviter   User   @relation(fields: [inviterId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status])
+  @@index([email])
+}
+
+// ---------------------------------------------------------------------------
+// Chat
+// ---------------------------------------------------------------------------
+
 model Channel {
   id        String   @id @default(uuid())
   name      String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  // Foreign keys (Kinde IDs)
-  workspaceId String // Kinde org id
-  createdById String // Kinde user id
+  workspaceId String
+  workspace   Organization @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  createdById String?
+  createdBy   User?   @relation(fields: [createdById], references: [id], onDelete: SetNull)
 
   messages Message[]
   members  ChannelMember[]
+  reads    ChannelRead[]
 
   @@unique([workspaceId, name])
 }
 
+/// Grants a workspace member access to a channel. It references the membership
+/// rather than the user, so leaving a workspace always revokes channel access.
 model ChannelMember {
-  id        String   @id @default(uuid())
   createdAt DateTime @default(now())
 
-  // Foreign keys (Kinde IDs)
   channelId String
-  userId    String // Kinde user id
+  channel   Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
 
-  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  memberId String
+  member   Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
 
-  @@unique([channelId, userId])
+  @@id([channelId, memberId])
+  @@index([memberId])
+}
+
+/// How far someone has read in a channel. Without a row, everything since they
+/// joined is unread. Thread replies don't count.
+model ChannelRead {
+  lastReadAt DateTime
+
+  channelId String
+  channel   Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([channelId, userId])
   @@index([userId])
 }
 
 model Message {
-  id       String  @id @default(uuid())
-  content  String
-  imageUrl String?
-
+  id        String    @id @default(uuid())
+  /// Tiptap document.
+  content   Json
   createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  editedAt  DateTime?
   deletedAt DateTime?
+  /// Set while the message is pinned to its channel.
+  pinnedAt  DateTime?
 
-  // Foreign keys
-  authorId        String // Kinde user id
-  authorEmail     String
-  authorName      String
-  authorAvatarUrl String?
+  /// Every word of the content, normalized by `toSearchWords`. The migration adds
+  /// a full-text index on it, which Prisma can't describe.
+  searchWords String[] @default([])
 
-  channelId String?
-  channel   Channel? @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  authorId String
+  author   User   @relation(fields: [authorId], references: [id], onDelete: Cascade)
 
-  // Thread relations
-  parentMessage Message?  @relation("MessageThread", fields: [threadId], references: [id], onDelete: Cascade)
-  threadId      String?
-  replies       Message[] @relation("MessageThread")
+  channelId String
+  channel   Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
 
-  messageReactions MessageReaction[]
+  threadId String?
+  thread   Message?  @relation("MessageThread", fields: [threadId], references: [id], onDelete: Cascade)
+  replies  Message[] @relation("MessageThread")
 
-  @@index([channelId])
+  attachment Attachment?
+  reactions  MessageReaction[]
+  mentions   MessageMention[]
+
+  @@index([channelId, threadId, createdAt, id])
+  @@index([channelId, pinnedAt])
+  @@index([threadId, createdAt])
+  @@index([authorId])
 }
 
-model WorkspaceActivity {
-  id String @id @default(uuid())
-
-  // MEMBER_JOINED | MEMBER_LEFT | MEMBER_REMOVED
-  type String
-
-  // Kinde org id
-  workspaceId String
-
-  // Who performed the action. Null when the action has no actor (e.g. the
-  // user left on their own, or the change was made by the system).
-  actorId        String?
-  actorEmail     String?
-  actorName      String?
-  actorAvatarUrl String?
-
-  // Who the action was about.
-  targetId        String
-  targetEmail     String?
-  targetName      String?
-  targetAvatarUrl String?
-
+/// An uploaded image. Only its uploader can attach or delete it.
+model Attachment {
+  id        String   @id @default(uuid())
+  /// UploadThing file key.
+  key       String   @unique
+  url       String
   createdAt DateTime @default(now())
 
-  @@index([workspaceId, createdAt])
+  uploaderId String
+  uploader   User   @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+
+  /// Null until the message is sent.
+  messageId String?  @unique
+  message   Message? @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([uploaderId])
 }
 
 model MessageReaction {
-  id String @id @default(uuid())
-
-  emoji String
-
+  emoji     String
   createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
 
-  userId        String
-  userEmail     String
-  userName      String
-  userAvatarUrl String
-
-  message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
   messageId String
+  message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, messageId, emoji])
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, userId, emoji])
+  @@index([userId])
+}
+
+/// Someone named with @ in a message. Only created for people who can open the channel.
+model MessageMention {
+  readAt DateTime?
+
+  messageId String
+  message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, userId])
+  @@index([userId, readAt])
+}
+
+enum WorkspaceActivityType {
+  MEMBER_JOINED
+  MEMBER_LEFT
+  MEMBER_REMOVED
+}
+
+model WorkspaceActivity {
+  id        String                @id @default(uuid())
+  type      WorkspaceActivityType
+  createdAt DateTime              @default(now())
+
+  workspaceId String
+  workspace   Organization @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  /// Who performed the action. Null when people act on themselves.
+  actorId String?
+  actor   User?   @relation("ActivityActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  targetId String
+  target   User   @relation("ActivityTarget", fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
 }

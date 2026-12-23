@@ -1,144 +1,21 @@
-"use client";
-
-import * as React from "react";
-import { useParams, useRouter } from "next/navigation";
-import { usePanelRef, type PanelSize } from "react-resizable-panels";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
-import { useChatLayout } from "@/providers/ChatLayoutProvider";
+import { ChannelView } from "@/features/channel/components/channel-view";
 import { orpc } from "@/lib/orpc";
-import { ChannelRealtimeProvider } from "@/providers/ChannelRealtimeProvider";
-import { ThreadProvider, useThread } from "@/providers/ThreadProvider";
+import { getQueryClient, HydrateClient } from "@/lib/query/hydration";
 
-import { ChannelHeader } from "./_components/ChannelHeader";
-import { MessageInputForm } from "./_components/message/MessageInputForm";
-import { MessagesList } from "./_components/MessagesList";
-import { ThreadSheet } from "./_components/thread/ThreadSheet";
-import { ThreadSidebar } from "./_components/thread/ThreadSidebar";
+type ChannelPageProps = {
+  params: Promise<{ channelId: string }>;
+};
 
-const THREAD_WIDTH_KEY = "teamora:chat:thread-width";
+export default async function ChannelPage({ params }: ChannelPageProps) {
+  const { channelId } = await params;
+  const queryClient = getQueryClient();
 
-function ChannelPageMain({ channelId }: { channelId: string }) {
-  const { isThreadOpen } = useThread();
-  const { isMobile } = useChatLayout();
-  const threadPanelRef = usePanelRef();
-  const router = useRouter();
-  const queryClient = useQueryClient();
-  const workspaceParams = useParams<{ workspaceId: string }>();
-
-  const { data, isError } = useQuery(
-    orpc.channel.get.queryOptions({
-      input: { channelId },
-    })
-  );
-
-  // When the user can't access this channel (e.g. an old URL after being
-  // removed), send them to the first channel they can access.
-  React.useEffect(() => {
-    if (!isError) return;
-
-    const list = queryClient.getQueryData<{ channels: { id: string }[] }>(orpc.channel.list.queryKey());
-    const fallback = list?.channels.find((channel) => channel.id !== channelId);
-
-    router.replace(
-      fallback
-        ? `/workspace/${workspaceParams.workspaceId}/channel/${fallback.id}`
-        : `/workspace/${workspaceParams.workspaceId}`
-    );
-  }, [isError, router, queryClient, channelId, workspaceParams.workspaceId]);
-
-  const handleThreadResize = React.useCallback(
-    (panelSize: PanelSize) => {
-      if (isMobile || threadPanelRef.current?.isCollapsed()) return;
-      try {
-        window.localStorage.setItem(THREAD_WIDTH_KEY, String(Math.round(panelSize.inPixels)));
-      } catch {
-        // Ignore storage failures.
-      }
-    },
-    [isMobile, threadPanelRef]
-  );
-
-  React.useEffect(() => {
-    if (isMobile) return;
-    const panel = threadPanelRef.current;
-    if (!panel) return;
-
-    if (isThreadOpen) {
-      let width: number | string = "28rem";
-      try {
-        const stored = Number(window.localStorage.getItem(THREAD_WIDTH_KEY));
-        if (stored > 0) width = stored;
-      } catch {
-        // Ignore storage failures.
-      }
-      panel.resize(width);
-    } else {
-      panel.collapse();
-    }
-  }, [isThreadOpen, isMobile, threadPanelRef]);
-
-  if (isError) {
-    return <p>error</p>;
-  }
-
-  const chatColumn = (
-    <div className="flex h-full min-h-0 flex-col">
-      <ChannelHeader channelName={data?.channelName} isAdmin={data?.isAdmin} isMember={data?.isMember} />
-
-      <div className="my-2 mb-4 flex-1 overflow-hidden">
-        <MessagesList />
-      </div>
-
-      <div className="border-t bg-background p-4">
-        <MessageInputForm channelId={channelId} user={data?.currentUser} />
-      </div>
-    </div>
-  );
-
-  if (isMobile) {
-    return (
-      <div className="flex h-full min-h-0 w-full">
-        <div className="min-h-0 min-w-0 flex-1">{chatColumn}</div>
-        <ThreadSheet />
-      </div>
-    );
-  }
+  // Without access this stays empty, and the view sends the user elsewhere.
+  await queryClient.prefetchQuery(orpc.channel.get.queryOptions({ input: { channelId } }));
 
   return (
-    <ResizablePanelGroup orientation="horizontal" className="h-full min-h-0">
-      <ResizablePanel id="chat-main" minSize="40%" className="min-h-0">
-        {chatColumn}
-      </ResizablePanel>
-
-      {isThreadOpen && <ResizableHandle withHandle />}
-
-      <ResizablePanel
-        id="thread"
-        panelRef={threadPanelRef}
-        collapsible
-        collapsedSize={0}
-        defaultSize={0}
-        minSize="20rem"
-        maxSize="36rem"
-        onResize={handleThreadResize}
-        className="min-h-0 overflow-hidden"
-      >
-        <div className="h-full min-h-0 w-full">{isThreadOpen && <ThreadSidebar />}</div>
-      </ResizablePanel>
-    </ResizablePanelGroup>
-  );
-}
-
-export default function ChannelPage() {
-  const { channelId } = useParams<{ channelId: string }>();
-
-  return (
-    <ThreadProvider>
-      <ChannelRealtimeProvider channelId={channelId}>
-        <ChannelPageMain channelId={channelId} />
-      </ChannelRealtimeProvider>
-    </ThreadProvider>
+    <HydrateClient client={queryClient}>
+      <ChannelView channelId={channelId} />
+    </HydrateClient>
   );
 }

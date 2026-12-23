@@ -1,7 +1,8 @@
 import type { RouterClient } from "@orpc/server";
 import { RPCLink } from "@orpc/client/fetch";
 import { createORPCClient } from "@orpc/client";
-import { router } from "@/app/router";
+import { CLIENT_ID_HEADER, realtimeClientId } from "@/lib/realtime/client-id";
+import { router } from "@/server/router";
 
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 
@@ -17,6 +18,7 @@ const link = new RPCLink({
 
     return `${window.location.origin}/rpc`;
   },
+  headers: { [CLIENT_ID_HEADER]: realtimeClientId },
 });
 
 /**

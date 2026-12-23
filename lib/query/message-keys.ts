@@ -1,11 +1,11 @@
-import type { RealtimeMessage } from "@/app/schemas/realtime";
-import { orpc } from "@/lib/orpc";
 import type { InfiniteData } from "@tanstack/react-query";
+import { orpc } from "@/lib/orpc";
+import type { Message } from "@/schemas/message";
 
-export const MESSAGE_PAGE_SIZE = 8;
+export const MESSAGE_PAGE_SIZE = 25;
 
-export type MessageListPage = { items: RealtimeMessage[]; nextCursor: string | null };
-export type InfiniteMessages = InfiniteData<MessageListPage>;
+export type InfiniteMessages = InfiniteData<{ items: Message[]; nextCursor: string | null }>;
+export type ThreadMessages = { parent: Message; messages: Message[] };
 
 export function messageListInfiniteKey(channelId: string) {
   return orpc.message.list.key({

@@ -1,0 +1,21 @@
+# Local development database. Matching connection string:
+# DATABASE_URL=postgresql://teamora:teamora@localhost:5432/teamora
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: teamora
+      POSTGRES_PASSWORD: teamora
+      POSTGRES_DB: teamora
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U teamora"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  postgres-data:

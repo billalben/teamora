@@ -1,42 +1,55 @@
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { client } from "@/lib/orpc";
-import { AntennaIcon } from "lucide-react";
+import { HashIcon } from "lucide-react";
 import { redirect } from "next/navigation";
-import { ChannelsTrigger } from "./_components/ChannelsTrigger";
-import { CreateNewChannel } from "./_components/CreateNewChannel";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { ChannelsTrigger } from "@/features/channel/components/channels-trigger";
+import { CreateNewChannel } from "@/features/channel/components/create-new-channel";
+import { orpc } from "@/lib/orpc";
+import { getQueryClient } from "@/lib/query/hydration";
+import { isWorkspaceAdmin } from "@/schemas/member";
 
-type WorkspaceIdPageProps = {
+type WorkspacePageProps = {
   params: Promise<{ workspaceId: string }>;
 };
 
-export default async function WorkspaceIdPage({ params }: WorkspaceIdPageProps) {
+export default async function WorkspacePage({ params }: WorkspacePageProps) {
   const { workspaceId } = await params;
-  const { channels } = await client.channel.list();
+  const queryClient = getQueryClient();
 
-  if (channels.length >= 1) {
-    return redirect(`/workspace/${workspaceId}/channel/${channels[0].id}`);
-  }
+  const workspaces = await queryClient.fetchQuery(orpc.workspace.list.queryOptions());
+  const workspace = workspaces.find(({ id }) => id === workspaceId);
+
+  if (!workspace) redirect("/workspace");
+
+  const [firstChannel] = await queryClient.fetchQuery(orpc.channel.list.queryOptions({ input: { workspaceId } }));
+
+  if (firstChannel) redirect(`/workspace/${workspaceId}/channel/${firstChannel.id}`);
+
+  const isAdmin = isWorkspaceAdmin(workspace.role);
 
   return (
-    <div className="relative flex h-full w-full items-center justify-center p-6">
-      <div className="absolute top-3 left-3 md:hidden">
+    <main className="relative flex h-full w-full items-center justify-center p-6">
+      <div className="absolute top-3 left-3">
         <ChannelsTrigger />
       </div>
 
-      <Empty className="from-muted/50 to-background h-full bg-linear-to-b from-30%">
+      <Empty>
         <EmptyHeader>
-          <EmptyMedia variant="default">
-            <div className="size-12">
-              <AntennaIcon className="size-12 text-muted-foreground" />
-            </div>
+          <EmptyMedia variant="icon">
+            <HashIcon />
           </EmptyMedia>
-          <EmptyTitle>No Channels Found</EmptyTitle>
-          <EmptyDescription>No channels available. You can create a new channel to get started.</EmptyDescription>
+          <EmptyTitle>No channels yet</EmptyTitle>
+          <EmptyDescription>
+            {isAdmin
+              ? "Create a channel to start the conversation."
+              : "Ask a workspace admin to add you to a channel. It will appear in the sidebar."}
+          </EmptyDescription>
         </EmptyHeader>
-        <EmptyContent className="max-w-xs mx-auto">
-          <CreateNewChannel idPrefix="empty" />
-        </EmptyContent>
+        {isAdmin && (
+          <EmptyContent className="mx-auto max-w-xs">
+            <CreateNewChannel />
+          </EmptyContent>
+        )}
       </Empty>
-    </div>
+    </main>
   );
 }

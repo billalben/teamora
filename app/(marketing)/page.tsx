@@ -1,31 +1,28 @@
-import { HeroHeader } from "@/app/(marketing)/_components/header";
-import { HeroSection } from "@/app/(marketing)/_components/hero-section";
-import { HeroBackground } from "@/app/(marketing)/_components/hero-background";
-import { ScreenshotSection } from "@/app/(marketing)/_components/screenshot-section";
-import { FeaturesSection } from "@/app/(marketing)/_components/features-section";
-import { AiSection } from "@/app/(marketing)/_components/ai-section";
-import { RealtimeSection } from "@/app/(marketing)/_components/realtime-section";
-import { HowItWorksSection } from "@/app/(marketing)/_components/how-it-works-section";
-import { FaqSection } from "@/app/(marketing)/_components/faq-section";
-import { CustomersSection } from "@/app/(marketing)/_components/customers-section";
-import { Footer } from "@/app/(marketing)/_components/footer";
+import type { Metadata } from "next";
+import { AiSection } from "@/features/marketing/components/ai-section";
+import { ClosingSection } from "@/features/marketing/components/closing-section";
+import { EngineeringSection } from "@/features/marketing/components/engineering-section";
+import { FaqSection } from "@/features/marketing/components/faq-section";
+import { FeaturesSection } from "@/features/marketing/components/features-section";
+import { Footer } from "@/features/marketing/components/footer";
+import { Header } from "@/features/marketing/components/header";
+import { HeroSection } from "@/features/marketing/components/hero-section";
 
-export default function Home() {
+export const metadata: Metadata = { alternates: { canonical: "/" } };
+
+export default function LandingPage() {
   return (
-    <main className="overflow-hidden">
-      <HeroHeader />
-      <div className="relative">
-        <HeroBackground />
+    <>
+      <Header />
+      <main className="overflow-hidden">
         <HeroSection />
-        <ScreenshotSection />
-      </div>
-      <FeaturesSection />
-      <AiSection />
-      <RealtimeSection />
-      <HowItWorksSection />
-      <FaqSection />
-      <CustomersSection />
+        <FeaturesSection />
+        <AiSection />
+        <EngineeringSection />
+        <FaqSection />
+        <ClosingSection />
+      </main>
       <Footer />
-    </main>
+    </>
   );
 }

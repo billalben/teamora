@@ -1,6 +1,8 @@
-import { getKindeServerSession } from "@kinde-oss/kinde-auth-nextjs/server";
 import { createUploadthing, type FileRouter } from "uploadthing/next";
 import { UploadThingError } from "uploadthing/server";
+import { LIMITS } from "@/server/limits";
+import { prisma } from "@/server/prisma";
+import { getCurrentUser } from "@/server/session";
 
 const f = createUploadthing();
 
@@ -14,21 +16,27 @@ export const ourFileRouter = {
     },
   })
     .middleware(async () => {
-      const { getUser } = getKindeServerSession();
-      const user = await getUser();
+      const user = await getCurrentUser();
 
       if (!user) throw new UploadThingError("Unauthorized");
 
+      if (
+        user.isGuest &&
+        (await prisma.attachment.count({ where: { uploaderId: user.id } })) >= LIMITS.uploadsPerGuest
+      ) {
+        throw new UploadThingError(`Demo accounts can upload up to ${LIMITS.uploadsPerGuest} images.`);
+      }
+
       return { userId: user.id };
     })
-    .onUploadComplete(async ({ metadata }) => {
-      // This code RUNS ON YOUR SERVER after upload
-      //   console.log("Upload complete for userId:", metadata.userId);
+    .onUploadComplete(async ({ metadata, file }) => {
+      const attachment = await prisma.attachment.create({
+        data: { key: file.key, url: file.ufsUrl, uploaderId: metadata.userId },
+        select: { id: true },
+      });
 
-      //   console.log("file url", file.ufsUrl);
-
-      // !!! Whatever is returned here is sent to the clientside `onClientUploadComplete` callback
-      return { uploadedBy: metadata.userId };
+      // Sent to the client-side `onClientUploadComplete` callback.
+      return { attachmentId: attachment.id };
     }),
 } satisfies FileRouter;
 

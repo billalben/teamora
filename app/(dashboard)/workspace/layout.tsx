@@ -1,45 +1,50 @@
-import React from "react";
-import { getKindeServerSession } from "@kinde-oss/kinde-auth-nextjs/server";
-import { WorkspaceList } from "./_components/WorkspaceList";
-import { CreateWorkspace } from "./_components/CreateWorkspace";
-import { UserNav } from "./_components/UserNav";
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import type { ReactNode } from "react";
+import { QueryDevtools } from "@/components/query-devtools";
+import { GuestBanner } from "@/features/auth/components/guest-banner";
+import { CurrentUserProvider } from "@/features/auth/providers/current-user-provider";
+import { CreateWorkspace } from "@/features/workspace/components/create-workspace";
+import { UserNav } from "@/features/workspace/components/user-nav";
+import { WorkspaceList } from "@/features/workspace/components/workspace-list";
 import { orpc } from "@/lib/orpc";
 import { getQueryClient, HydrateClient } from "@/lib/query/hydration";
+import { getCurrentUser } from "@/server/session";
 
-import { QueryDevtools } from "@/components/query-devtools";
+export const metadata: Metadata = { title: { absolute: "Teamora" } };
 
-export default async function WorkspaceLayout({ children }: { children: React.ReactNode }) {
+export default async function WorkspaceLayout({ children }: { children: ReactNode }) {
+  const user = await getCurrentUser();
+
+  // The proxy only checks that a cookie exists. This is the real check.
+  if (!user) redirect("/sign-in?redirect=/workspace");
+
   const queryClient = getQueryClient();
-
-  const { getOrganization } = getKindeServerSession();
-  const organization = await getOrganization();
-
-  // Only prefetch when there is an active workspace. Prefetching while the org is
-  // still settling (e.g. right after switching) throws FORBIDDEN and would break the layout.
-  if (organization?.orgCode) {
-    await queryClient.prefetchQuery(orpc.workspace.list.queryOptions()).catch(() => undefined);
-  }
+  await queryClient.prefetchQuery(orpc.workspace.list.queryOptions());
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden">
-      <div className="hidden h-full w-16 flex-col items-center gap-3 border-r border-border bg-secondary px-2 py-3 md:flex">
-        <HydrateClient client={queryClient}>
-          <WorkspaceList />
-        </HydrateClient>
+    <CurrentUserProvider user={user}>
+      <HydrateClient client={queryClient}>
+        <div className="flex h-dvh w-full flex-col overflow-hidden">
+          {user.isGuest && <GuestBanner />}
 
-        <div className="flex-1">
-          <CreateWorkspace idPrefix="rail" />
+          <div className="flex min-h-0 w-full flex-1">
+            <div className="hidden h-full w-16 flex-col items-center gap-3 border-r border-border bg-secondary px-2 py-3 md:flex">
+              <WorkspaceList />
+
+              <div className="flex-1">
+                <CreateWorkspace idPrefix="rail" />
+              </div>
+
+              <UserNav idPrefix="rail" />
+            </div>
+
+            <div className="min-h-0 min-w-0 flex-1 overflow-hidden">{children}</div>
+
+            <QueryDevtools />
+          </div>
         </div>
-
-        <HydrateClient client={queryClient}>
-          <UserNav idPrefix="rail" />
-        </HydrateClient>
-      </div>
-
-      <div className="min-h-0 min-w-0 flex-1 overflow-hidden">{children}</div>
-
-      {/* dev tanstack */}
-      <QueryDevtools />
-    </div>
+      </HydrateClient>
+    </CurrentUserProvider>
   );
 }

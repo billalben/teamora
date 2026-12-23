@@ -1,0 +1,102 @@
+"use client";
+
+import { useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { orpc } from "@/lib/orpc";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+
+type DeleteChannelProps = {
+  channelId: string;
+  channelName: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+};
+
+export function DeleteChannel({ channelId, channelName, open, onOpenChange }: DeleteChannelProps) {
+  const [confirmation, setConfirmation] = useState("");
+  const router = useRouter();
+  const params = useParams<{ workspaceId: string }>();
+  const queryClient = useQueryClient();
+
+  const canDelete = confirmation.trim() === channelName;
+
+  const deleteMutation = useMutation(
+    orpc.channel.delete.mutationOptions({
+      onSuccess: () => {
+        toast.success(`Channel ${channelName} deleted`);
+        onOpenChange(false);
+        setConfirmation("");
+
+        void queryClient.invalidateQueries({ queryKey: orpc.channel.list.key() });
+        router.push(`/workspace/${params.workspaceId}`);
+      },
+      onError: (error) => {
+        toast.error(error.message);
+      },
+    })
+  );
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && deleteMutation.isPending) {
+      return;
+    }
+
+    if (!next) {
+      setConfirmation("");
+    }
+
+    onOpenChange(next);
+  };
+
+  return (
+    <AlertDialog open={open} onOpenChange={handleOpenChange}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete #{channelName}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            This permanently deletes the channel and all of its messages. This action cannot be undone.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+
+        <Field data-invalid={confirmation.length > 0 && !canDelete}>
+          <FieldLabel htmlFor="delete-channel-confirmation">
+            Type <span className="font-semibold text-foreground">{channelName}</span> to confirm
+          </FieldLabel>
+          <Input
+            id="delete-channel-confirmation"
+            value={confirmation}
+            onChange={(event) => setConfirmation(event.target.value)}
+            placeholder={channelName}
+            autoComplete="off"
+            disabled={deleteMutation.isPending}
+          />
+        </Field>
+
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={deleteMutation.isPending}>Cancel</AlertDialogCancel>
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={!canDelete || deleteMutation.isPending}
+            onClick={() => deleteMutation.mutate({ channelId })}
+          >
+            {deleteMutation.isPending ? "Deleting..." : "Delete channel"}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}

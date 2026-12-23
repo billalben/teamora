@@ -1,0 +1,3 @@
+export const GUEST_LIFETIME_HOURS = 24;
+
+export const GUEST_LIFETIME_MS = GUEST_LIFETIME_HOURS * 60 * 60 * 1000;
