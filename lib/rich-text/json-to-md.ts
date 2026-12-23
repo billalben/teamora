@@ -6,6 +6,11 @@ export function jsonToMarkdown(content: JSONContent) {
   const markdown = renderToMarkdown({
     extensions: baseExtensions,
     content,
+    options: {
+      nodeMapping: {
+        mention: ({ node }) => `@${node.attrs.label ?? node.attrs.id}`,
+      },
+    },
   });
 
   return markdown.trim();

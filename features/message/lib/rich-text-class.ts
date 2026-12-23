@@ -5,5 +5,8 @@ export const RICH_TEXT_CLASS = [
   "prose-blockquote:my-1 prose-hr:my-2 marker:text-primary prose-a:text-primary",
   "prose-pre:my-1 prose-pre:border prose-pre:bg-code prose-pre:text-foreground",
   "prose-code:before:content-none prose-code:after:content-none",
+  "[&_[data-type=mention]]:rounded-sm [&_[data-type=mention]]:bg-accent [&_[data-type=mention]]:px-0.5",
+  "[&_[data-type=mention]]:font-medium [&_[data-type=mention]]:text-accent-foreground",
+  "[&_[data-type=mention][data-self]]:bg-primary [&_[data-type=mention][data-self]]:text-primary-foreground",
   "[&_:not(pre)>code]:rounded-sm [&_:not(pre)>code]:bg-muted [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:py-0.5",
 ].join(" ");

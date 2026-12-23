@@ -88,6 +88,17 @@ it("sends events to everyone but the tab that caused them", async () => {
   expect(sender.events).toEqual([]);
 });
 
+it("sends events with recipients only to those people", async () => {
+  const mia = await join("mia");
+  const ben = await join("ben");
+
+  await command({ event: { type: "unread:changed" }, recipients: ["mia"] });
+  await command({ event: updated });
+
+  await expect.poll(() => ben.events).toEqual([updated]);
+  await expect.poll(() => mia.events).toEqual([{ type: "unread:changed" }, updated]);
+});
+
 it("ignores anything a client sends", async () => {
   const attacker = await join("zoe");
   const victim = await join("mia");

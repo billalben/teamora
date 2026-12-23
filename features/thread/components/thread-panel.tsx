@@ -12,6 +12,7 @@ import { MessageListSkeleton } from "@/features/message/components/message-list-
 import { useJumpToMessage } from "@/features/message/hooks/use-jump-to-message";
 import { useStickToBottom } from "@/features/message/hooks/use-stick-to-bottom";
 import { useThread } from "@/features/thread/hooks/use-thread";
+import { useReadThreadMentions } from "@/features/unread/hooks/use-read-thread-mentions";
 import { orpc } from "@/lib/orpc";
 import type { ThreadMessages } from "@/lib/query/message-keys";
 import { useOutbox } from "@/lib/query/outbox";
@@ -64,6 +65,8 @@ function ThreadConversation({ parent, messages }: ThreadMessages) {
     lastId: replies.at(-1)?.id,
     followId: outbox.at(-1)?.id,
   });
+
+  useReadThreadMentions({ channelId: parent.channelId, threadId: parent.id, lastReplyId: messages.at(-1)?.id });
 
   useJumpToMessage({
     containerRef: scrollRef,

@@ -6,6 +6,7 @@ import { createContext, type ReactNode, useContext, useState } from "react";
 import { useCurrentUser } from "@/features/auth/providers/current-user-provider";
 import { useRealtimeRoom } from "@/features/realtime/hooks/use-realtime-room";
 import { orpc } from "@/lib/orpc";
+import { countMessage, refreshUnread, updateChannelUnread } from "@/lib/query/unread-cache";
 
 const OnlineUsersContext = createContext<ReadonlySet<string> | null>(null);
 
@@ -26,6 +27,8 @@ export function WorkspaceRealtimeProvider({ workspaceId, children }: WorkspaceRe
   const refreshChannels = () => {
     void queryClient.invalidateQueries({ queryKey: orpc.channel.list.key() });
     void queryClient.invalidateQueries({ queryKey: orpc.channel.get.key() });
+    void queryClient.invalidateQueries({ queryKey: orpc.channel.audience.key() });
+    refreshUnread(queryClient);
   };
 
   const exitWorkspace = () => {
@@ -37,6 +40,8 @@ export function WorkspaceRealtimeProvider({ workspaceId, children }: WorkspaceRe
     { type: "workspace", workspaceId },
     {
       onConnect({ isFirst }) {
+        // Covers anything sent between loading the page and connecting.
+        refreshUnread(queryClient);
         if (isFirst) return;
 
         void refreshWorkspaces();
@@ -52,6 +57,7 @@ export function WorkspaceRealtimeProvider({ workspaceId, children }: WorkspaceRe
 
           case "members:changed":
             void refreshMembers();
+            void queryClient.invalidateQueries({ queryKey: orpc.channel.audience.key() });
             // The user's own role decides what they see and may do.
             if (event.payload.userId === currentUser.id) {
               void refreshWorkspaces();
@@ -64,6 +70,7 @@ export function WorkspaceRealtimeProvider({ workspaceId, children }: WorkspaceRe
               exitWorkspace();
             } else {
               void refreshMembers();
+              void queryClient.invalidateQueries({ queryKey: orpc.channel.audience.key() });
             }
             break;
 
@@ -77,6 +84,19 @@ export function WorkspaceRealtimeProvider({ workspaceId, children }: WorkspaceRe
 
           case "channels:changed":
             refreshChannels();
+            break;
+
+          case "message:posted": {
+            const { channelId, authorId, createdAt } = event.payload;
+
+            if (authorId !== currentUser.id) {
+              updateChannelUnread(queryClient, { workspaceId, channelId }, (unread) => countMessage(unread, createdAt));
+            }
+            break;
+          }
+
+          case "unread:changed":
+            refreshUnread(queryClient);
             break;
         }
       },

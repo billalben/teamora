@@ -1,4 +1,5 @@
-import { isWorkspaceAdmin, workspaceRoleSchema } from "@/schemas/member";
+import type { Prisma } from "@/lib/generated/prisma/client";
+import { isWorkspaceAdmin, type WorkspaceRole, workspaceRoleSchema } from "@/schemas/member";
 import { prisma } from "@/server/prisma";
 
 /**
@@ -42,6 +43,28 @@ export async function getChannelAccess(userId: string, channelId: string) {
   };
 }
 
+/** The same rule as a filter, for the channels of a workspace this member may use. */
+export function accessibleChannels(workspaceId: string, membership: { id: string; role: WorkspaceRole }) {
+  return {
+    workspaceId,
+    ...(isWorkspaceAdmin(membership.role) ? {} : { members: { some: { memberId: membership.id } } }),
+  } satisfies Prisma.ChannelWhereInput;
+}
+
+/** The same rule from the channel's side: everyone who may use it, by name. */
+export async function listChannelAudience(channel: { id: string; workspaceId: string }) {
+  const members = await prisma.member.findMany({
+    where: {
+      organizationId: channel.workspaceId,
+      OR: [{ role: { in: ["owner", "admin"] } }, { channels: { some: { channelId: channel.id } } }],
+    },
+    select: { user: { select: { id: true, name: true, image: true } } },
+    orderBy: [{ user: { name: "asc" } }, { userId: "asc" }],
+  });
+
+  return members.map(({ user }) => user);
+}
+
 /** Loads a message only when the user may use the channel it belongs to. */
 export async function getAccessibleMessage(userId: string, messageId: string) {
   const message = await prisma.message.findUnique({
@@ -57,7 +80,9 @@ export async function getAccessibleMessage(userId: string, messageId: string) {
     },
   });
 
-  if (!message || !(await getChannelAccess(userId, message.channelId))) return null;
+  const access = message && (await getChannelAccess(userId, message.channelId));
 
-  return message;
+  if (!access) return null;
+
+  return { ...message, channel: access.channel };
 }

@@ -25,18 +25,28 @@ type SampleReply = {
 
 export type SampleMessage = SampleReply & { replies?: SampleReply[] };
 
-export type SampleChannel = { name: string; members: Teammate[]; messages: SampleMessage[] };
+export type SampleChannel = {
+  name: string;
+  members: Teammate[];
+  /** How many of the last messages the visitor hasn't read yet. */
+  unread: number;
+  messages: SampleMessage[];
+};
+
+/** Stands for the visitor in mentions, until the workspace is created for someone. */
+export const VISITOR = { id: "demo-visitor", label: "You" };
 
 const HOUR = 60;
 const DAY = 24 * HOUR;
 const EVERYONE = Object.keys(TEAMMATES) as Teammate[];
 
-/** Text with `code` and **bold**. */
+/** Text with `code`, **bold** and @you, which mentions the visitor. */
 function inline(value: string) {
   return value
-    .split(/(`[^`]+`|\*\*[^*]+\*\*)/)
+    .split(/(`[^`]+`|\*\*[^*]+\*\*|@you\b)/)
     .filter(Boolean)
     .map((part) => {
+      if (part === "@you") return { type: "mention", attrs: VISITOR };
       if (part.startsWith("`")) return { type: "text", text: part.slice(1, -1), marks: [{ type: "code" }] };
       if (part.startsWith("**")) return { type: "text", text: part.slice(2, -2), marks: [{ type: "bold" }] };
 
@@ -71,6 +81,7 @@ export const SAMPLE_CHANNELS: SampleChannel[] = [
   {
     name: "general",
     members: EVERYONE,
+    unread: 1,
     messages: [
       {
         from: "maya",
@@ -124,6 +135,7 @@ export const SAMPLE_CHANNELS: SampleChannel[] = [
   {
     name: SAMPLE_START_CHANNEL,
     members: EVERYONE,
+    unread: 1,
     messages: [
       {
         from: "maya",
@@ -188,7 +200,9 @@ export const SAMPLE_CHANNELS: SampleChannel[] = [
       {
         from: "lena",
         minutesAgo: 5 * HOUR,
-        content: doc('The help article draft is ready. I still need a screenshot of the "2 versions" label.'),
+        content: doc(
+          'The help article draft is ready, @you can start reviewing it. I still need a screenshot of the "2 versions" label.'
+        ),
         reactions: { "👀": ["priya"] },
         replies: [
           {
@@ -209,6 +223,7 @@ export const SAMPLE_CHANNELS: SampleChannel[] = [
   {
     name: "engineering",
     members: ["maya", "theo", "sam"],
+    unread: 0,
     messages: [
       {
         from: "sam",
@@ -280,6 +295,7 @@ export const SAMPLE_CHANNELS: SampleChannel[] = [
   {
     name: "design",
     members: ["maya", "priya", "lena"],
+    unread: 1,
     messages: [
       {
         from: "priya",
@@ -309,7 +325,9 @@ export const SAMPLE_CHANNELS: SampleChannel[] = [
       {
         from: "priya",
         minutesAgo: 3 * HOUR,
-        content: doc('New empty state copy: "Nothing here yet. Write something, even without a connection." Thoughts?'),
+        content: doc(
+          'New empty state copy: "Nothing here yet. Write something, even without a connection." @you, thoughts?'
+        ),
         reactions: { "❤️": ["lena", "maya"] },
       },
     ],
@@ -317,6 +335,7 @@ export const SAMPLE_CHANNELS: SampleChannel[] = [
   {
     name: "customer-feedback",
     members: ["maya", "priya", "lena"],
+    unread: 0,
     messages: [
       {
         from: "lena",

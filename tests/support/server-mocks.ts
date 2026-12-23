@@ -31,14 +31,19 @@ vi.mock("@/server/middlewares/security", async () => {
 vi.mock("@/server/uploadthing", () => ({ utapi: { deleteFiles: vi.fn(async () => ({ success: true })) } }));
 
 vi.mock("@/server/services/realtime", async (importOriginal) => {
-  const { channelRoom } = await import("@/lib/realtime/rooms");
-  const notifyRoom = vi.fn(async () => undefined);
+  const { channelRoom, workspaceRoom } = await import("@/lib/realtime/rooms");
+  const notifyRoom = vi.fn<(room: string, command: object) => Promise<void>>(async () => undefined);
 
   return {
     ...(await importOriginal<object>()),
     notifyRoom,
     disconnectFromChannels: vi.fn(async (channels: { id: string }[], disconnect: unknown) => {
-      await Promise.all(channels.map(({ id }) => notifyRoom(...([channelRoom(id), { disconnect }] as unknown as []))));
+      await Promise.all(channels.map(({ id }) => notifyRoom(channelRoom(id), { disconnect })));
+    }),
+    notifyUnreadChanged: vi.fn(async (workspaceId: string, recipients: string[]) => {
+      if (recipients.length > 0) {
+        await notifyRoom(workspaceRoom(workspaceId), { event: { type: "unread:changed" }, recipients });
+      }
     }),
   };
 });

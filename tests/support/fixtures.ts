@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createRouterClient, ORPCError } from "@orpc/server";
 import { expect } from "vitest";
+import type { RichText } from "@/schemas/message";
 import { auth } from "@/server/auth";
 import { prisma } from "@/server/prisma";
 import { router } from "@/server/router";
@@ -32,9 +33,16 @@ export function as(user: TestUser | null) {
   return client;
 }
 
-export const text = (value: string) => ({
-  type: "doc" as const,
+export const text = (value: string): RichText => ({
+  type: "doc",
   content: [{ type: "paragraph", content: [{ type: "text", text: value }] }],
+});
+
+export const mentioning = (...users: { id: string }[]): RichText => ({
+  type: "doc",
+  content: [
+    { type: "paragraph", content: users.map(({ id }) => ({ type: "mention", attrs: { id, label: "Someone" } })) },
+  ],
 });
 
 export async function expectError(call: Promise<unknown>, code: string) {

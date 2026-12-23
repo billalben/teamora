@@ -27,7 +27,7 @@ Always use **pnpm**. The lockfile is `pnpm-lock.yaml`.
 ### Folder layout
 
 - `app/` — routes, layouts and API handlers only. Keep pages thin; UI belongs in `features/`.
-- `features/<name>/` — `ai`, `auth`, `channel`, `marketing`, `message`, `thread`, `workspace`. Each holds its own `components/`, `hooks/`, `providers/` and `lib/` as needed.
+- `features/<name>/` — `ai`, `auth`, `channel`, `marketing`, `message`, `thread`, `unread`, `workspace`. Each holds its own `components/`, `hooks/`, `providers/` and `lib/` as needed.
 - `server/` — oRPC `router/`, `middlewares/`, `services/`, and server-only clients (Prisma, Arcjet, UploadThing).
 - `schemas/` — Zod schemas shared by the client, the server and the realtime worker.
 - `components/` — `ui/` (shadcn) and components shared across features.
@@ -54,6 +54,7 @@ Users, sessions and organizations live in our own database. **Organizations are 
 - Organization endpoints under `/api/auth/organization` are blocked. Use the `workspace` procedures, which apply our own rules and limits.
 - Demo guests are Better Auth anonymous users (`user.isGuest`), created only by `demo.start`. Sample content is in `server/demo/content.ts` and also powers `pnpm db:seed`, which refuses non-local databases. Deleting guests goes through `server/services/guests.ts`, so their files are deleted too.
 - Channel access always goes through `server/services/channel-access.ts`.
+- The people named in a message come from its author. `MessageMention` rows are only created for people who can open the channel.
 
 ### Generated code
 
@@ -77,6 +78,7 @@ An `Attachment` row records who uploaded each file. Messages reference attachmen
 
 - Clients only listen, through `features/realtime/hooks/use-realtime-room.ts`. Never send events from the client.
 - Procedures publish with `notifyRoom` (`server/services/realtime.ts`) after the database write. When a change takes access away from someone, pass `disconnect` too.
+- The workspace room holds everyone. For anything about a single channel, pass `recipients` (see `listChannelAudience`), so private channels stay private.
 - Room tokens live in `lib/realtime/token.ts`. `REALTIME_SECRET` must match in the app and the Worker.
 - Event and command types are in `schemas/realtime.ts`, shared by the app, the client and the Worker.
 
@@ -87,6 +89,8 @@ Custom query client (`lib/query/client.ts`) uses oRPC's `StandardRPCJsonSerializ
 ### Messages on the client
 
 - Changes to an existing message (edit, delete, react) go through `useOptimisticMessage`. It rolls back only that message on failure.
+- Unread counts come from `channel.unread.list`. Change them on the client only through `lib/query/unread-cache.ts`.
+- `useReadPosition` marks a channel as read while its end is on screen. Thread replies never count as unread, but mentions in them do.
 - Unsent messages live in the outbox (`lib/query/outbox.ts`), not in the message cache. A failed one stays in the list until it is retried, edited or discarded.
 - Drafts are stored per user and conversation in `features/message/lib/drafts.ts`.
 - The open thread and linked message are URL parameters (`?thread=`, `?message=`). Use `useThread` and `messagePath`, never local state.

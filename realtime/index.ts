@@ -78,10 +78,10 @@ export class Chat extends Server<Env> {
       return new Response("Invalid command", { status: 400 });
     }
 
-    const { event, excludeClientId, disconnect, issuedAt } = command.data;
+    const { event, excludeClientId, recipients, disconnect, issuedAt } = command.data;
 
     // Before disconnecting, so people learn why they are being disconnected.
-    if (event) this.send(event, excludeClientId);
+    if (event) this.send(event, { excludeClientId, recipients });
     if (disconnect) await this.disconnect(disconnect, issuedAt);
 
     return new Response(null, { status: 204 });
@@ -104,13 +104,17 @@ export class Chat extends Server<Env> {
     if (oldest !== null) await this.ctx.storage.setAlarm(oldest + MAX_CONNECTION_AGE_MS);
   }
 
-  private send(event: RealtimeEvent, excludeClientId?: string) {
+  private send(
+    event: RealtimeEvent,
+    { excludeClientId, recipients }: Pick<RoomCommand, "excludeClientId" | "recipients"> = {}
+  ) {
     const message = JSON.stringify(event);
 
     for (const connection of this.getConnections<ConnectionState>()) {
       // A closing connection stays listed until the client confirms, and sending to it throws.
       if (connection.readyState !== WebSocket.OPEN) continue;
       if (excludeClientId && connection.state?.clientId === excludeClientId) continue;
+      if (recipients && !recipients.includes(connection.state?.userId ?? "")) continue;
 
       connection.send(message);
     }

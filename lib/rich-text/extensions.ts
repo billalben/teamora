@@ -1,3 +1,4 @@
+import Mention, { type MentionOptions } from "@tiptap/extension-mention";
 import StarterKit from "@tiptap/starter-kit";
 import TextAlign from "@tiptap/extension-text-align";
 import { common, createLowlight } from "lowlight";
@@ -11,8 +12,15 @@ export const baseExtensions = [
   StarterKit.configure({ codeBlock: false }),
   TextAlign.configure({ types: ["paragraph", "heading"] }),
   CodeBlock.configure({ lowlight }),
+  Mention,
 ];
 
-export function createEditorExtensions(placeholder: string) {
-  return [...baseExtensions, Placeholder.configure({ placeholder })];
+type EditorExtensionOptions = { placeholder: string; suggestion: MentionOptions["suggestion"] };
+
+export function createEditorExtensions({ placeholder, suggestion }: EditorExtensionOptions) {
+  return [
+    ...baseExtensions.filter((extension) => extension !== Mention),
+    Mention.configure({ suggestion }),
+    Placeholder.configure({ placeholder }),
+  ];
 }

@@ -88,6 +88,7 @@ function Composer({ storageKey, channelId, threadId, label }: MessageComposerPro
   return (
     <RichTextEditor
       ref={editorRef}
+      channelId={channelId}
       initialContent={content}
       onChange={(next) => setDraft((current) => ({ ...current, content: next }))}
       onSubmit={handleSubmit}

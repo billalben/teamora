@@ -37,6 +37,10 @@ export function useStickToBottom({ firstId, lastId, followId }: StickToBottomOpt
     const element = scrollRef.current;
     if (!element) return;
 
+    // The content just changed size, such as when a thread opens next to it. The
+    // observer below is about to follow it: this isn't the reader scrolling away.
+    if (isPinnedRef.current && element.scrollHeight !== previousRef.current.height) return;
+
     const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight <= THRESHOLD_PX;
 
     isPinnedRef.current = atBottom;

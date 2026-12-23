@@ -27,6 +27,13 @@ export const realtimeEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("workspace:updated") }),
   z.object({ type: z.literal("workspace:deleted") }),
   z.object({ type: z.literal("channels:changed"), payload: channelPayload }),
+
+  // Also in the workspace room, but only sent to the people concerned.
+  z.object({
+    type: z.literal("message:posted"),
+    payload: z.object({ channelId: z.string(), authorId: z.string(), createdAt: z.coerce.date() }),
+  }),
+  z.object({ type: z.literal("unread:changed") }),
 ]);
 
 export type RealtimeEvent = z.infer<typeof realtimeEventSchema>;
@@ -36,6 +43,8 @@ export const roomCommandSchema = z.object({
   event: realtimeEventSchema.optional(),
   /** The tab that caused the event, which has already applied it. */
   excludeClientId: z.string().optional(),
+  /** The only people who receive the event. Everyone in the room when absent. */
+  recipients: z.array(z.string()).optional(),
   /** People who lost access. Their tokens issued up to `issuedAt` stop working too. */
   disconnect: z.union([z.literal("everyone"), z.array(z.string())]).optional(),
   issuedAt: z.number(),

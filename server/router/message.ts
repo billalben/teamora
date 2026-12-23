@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { Prisma } from "@/lib/generated/prisma/client";
-import { channelRoom } from "@/lib/realtime/rooms";
+import { channelRoom, workspaceRoom } from "@/lib/realtime/rooms";
 import { isRichTextEmpty } from "@/lib/rich-text/is-empty";
+import { collectMentions } from "@/lib/rich-text/mentions";
 import {
   createMessageSchema,
   isMessageEmpty,
@@ -22,9 +23,9 @@ import {
 } from "@/server/middlewares/security";
 import { prisma } from "@/server/prisma";
 import { deleteFiles } from "@/server/services/attachments";
-import { getAccessibleMessage, getChannelAccess } from "@/server/services/channel-access";
+import { getAccessibleMessage, getChannelAccess, listChannelAudience } from "@/server/services/channel-access";
 import { messageSelect, toMessage } from "@/server/services/messages";
-import { notifyRoom } from "@/server/services/realtime";
+import { notifyRoom, notifyUnreadChanged } from "@/server/services/realtime";
 
 const NO_CHANNEL_ACCESS = "This channel doesn't exist or you don't have access to it.";
 
@@ -38,6 +39,28 @@ function notifyMessage(type: "message:created" | "message:updated", message: Mes
   return notifyRoom(channelRoom(message.channelId), { event: { type, payload: { message } } });
 }
 
+/** Only people who can open the channel are mentioned, whoever the content names. */
+function getMentionedIds(content: RichText, authorId: string, audience: { id: string }[]) {
+  const named = new Set(collectMentions(content).map(({ id }) => id));
+
+  return audience.map(({ id }) => id).filter((id) => id !== authorId && named.has(id));
+}
+
+async function listMentionedIds(messageId: string) {
+  const mentions = await prisma.messageMention.findMany({ where: { messageId }, select: { userId: true } });
+
+  return mentions.map(({ userId }) => userId);
+}
+
+type DeletableMessage = { id: string; threadId: string | null; channel: { id: string; workspaceId: string } };
+
+/** Deleting or restoring changes the counts of everyone who may not have read the message. */
+async function notifyCountsChanged({ id, threadId, channel }: DeletableMessage) {
+  const recipients = threadId ? await listMentionedIds(id) : (await listChannelAudience(channel)).map(({ id }) => id);
+
+  await notifyUnreadChanged(channel.workspaceId, recipients);
+}
+
 function isMissingAttachment(error: unknown) {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025";
 }
@@ -47,7 +70,9 @@ export const createMessage = writeBase
   .input(createMessageSchema)
   .output(messageSchema)
   .handler(async ({ input, context, errors }) => {
-    if (!(await getChannelAccess(context.user.id, input.channelId))) {
+    const access = await getChannelAccess(context.user.id, input.channelId);
+
+    if (!access) {
       throw errors.NOT_FOUND({ message: NO_CHANNEL_ACCESS });
     }
 
@@ -63,6 +88,9 @@ export const createMessage = writeBase
       }
     }
 
+    const audience = await listChannelAudience(access.channel);
+    const mentionedIds = getMentionedIds(input.content, context.user.id, audience);
+
     try {
       const row = await prisma.message.create({
         data: {
@@ -74,12 +102,25 @@ export const createMessage = writeBase
           attachment: input.attachmentId
             ? { connect: { id: input.attachmentId, uploaderId: context.user.id, AND: { messageId: null } } }
             : undefined,
+          mentions: { create: mentionedIds.map((userId) => ({ userId })) },
         },
         select: messageSelect,
       });
       const message = toMessage(row);
 
       await notifyMessage("message:created", message);
+
+      if (!message.threadId) {
+        await notifyRoom(workspaceRoom(access.channel.workspaceId), {
+          event: {
+            type: "message:posted",
+            payload: { channelId: message.channelId, authorId: message.author.id, createdAt: message.createdAt },
+          },
+          recipients: audience.map(({ id }) => id),
+        });
+      }
+
+      await notifyUnreadChanged(access.channel.workspaceId, mentionedIds);
 
       return message;
     } catch (error) {
@@ -148,10 +189,19 @@ export const updateMessage = writeBase
       throw errors.BAD_REQUEST({ message: "Message cannot be empty." });
     }
 
+    const audience = await listChannelAudience(message.channel);
+    const mentionedIds = getMentionedIds(input.content, context.user.id, audience);
+    const previousIds = await listMentionedIds(message.id);
+
     const row = await prisma.message.update({
       where: { id: message.id },
       data: {
         content: toJson(input.content),
+        mentions: {
+          deleteMany: { userId: { notIn: mentionedIds } },
+          // People who were already mentioned keep their read state.
+          createMany: { data: mentionedIds.map((userId) => ({ userId })), skipDuplicates: true },
+        },
         editedAt: new Date(),
         attachment: removedAttachment ? { delete: true } : undefined,
       },
@@ -160,7 +210,13 @@ export const updateMessage = writeBase
 
     const updated = toMessage(row);
 
-    await Promise.all([notifyMessage("message:updated", updated), deleteFiles([removedAttachment])]);
+    const changedIds = [...new Set(previousIds).symmetricDifference(new Set(mentionedIds))];
+
+    await Promise.all([
+      notifyMessage("message:updated", updated),
+      notifyUnreadChanged(message.channel.workspaceId, changedIds),
+      deleteFiles([removedAttachment]),
+    ]);
 
     return updated;
   });
@@ -194,7 +250,11 @@ export const deleteMessage = writeBase
 
     const deleted = toMessage(row);
 
-    await Promise.all([notifyMessage("message:updated", deleted), deleteFiles([message.attachment])]);
+    await Promise.all([
+      notifyMessage("message:updated", deleted),
+      notifyCountsChanged(message),
+      deleteFiles([message.attachment]),
+    ]);
 
     return deleted;
   });
@@ -226,7 +286,7 @@ export const restoreMessage = writeBase
 
     const restored = toMessage(row);
 
-    await notifyMessage("message:updated", restored);
+    await Promise.all([notifyMessage("message:updated", restored), notifyCountsChanged(message)]);
 
     return restored;
   });

@@ -7,6 +7,7 @@ import { CreateWorkspace } from "@/features/workspace/components/create-workspac
 
 import { ChannelList } from "./channel-list";
 import { CreateNewChannel } from "./create-new-channel";
+import { MentionsLink } from "@/features/unread/components/mentions-link";
 import { WorkspaceHeader } from "@/features/workspace/components/workspace-header";
 import { WorkspaceMembersList } from "@/features/workspace/components/workspace-members-list";
 
@@ -36,6 +37,10 @@ export function ChannelSidebar() {
 
       {/* Channel List */}
       <div className="flex-1 overflow-y-auto px-4">
+        <div className="pb-2">
+          <MentionsLink />
+        </div>
+
         <Collapsible defaultOpen>
           <CollapsibleTrigger className="flex w-full items-center justify-between px-2 py-1 text-sm font-medium text-muted-foreground hover:text-accent-foreground [&[data-state=open]>svg]:rotate-180">
             Main

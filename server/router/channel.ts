@@ -7,8 +7,7 @@ import {
   updateChannelMembersSchema,
   updateChannelSchema,
 } from "@/schemas/channel";
-import { isWorkspaceAdmin } from "@/schemas/member";
-import type { CurrentUser } from "@/schemas/user";
+import { type CurrentUser, publicUserSchema } from "@/schemas/user";
 import { workspaceIdSchema } from "@/schemas/workspace";
 import { LIMITS } from "@/server/limits";
 import { requiredAuthMiddleware } from "@/server/middlewares/auth";
@@ -22,7 +21,7 @@ import { requiredWorkspaceAdminMiddleware, requiredWorkspaceMiddleware } from "@
 import { prisma } from "@/server/prisma";
 import { channelRoom, workspaceRoom } from "@/lib/realtime/rooms";
 import { deleteFiles } from "@/server/services/attachments";
-import { getChannelAccess } from "@/server/services/channel-access";
+import { accessibleChannels, getChannelAccess, listChannelAudience } from "@/server/services/channel-access";
 import { notifyRoom } from "@/server/services/realtime";
 
 const channelSummarySelect = { id: true, name: true, createdById: true } as const;
@@ -119,12 +118,7 @@ export const listChannels = base
   .output(z.array(channelSummarySchema))
   .handler(({ context }) =>
     prisma.channel.findMany({
-      where: {
-        workspaceId: context.workspace.id,
-        ...(isWorkspaceAdmin(context.membership.role)
-          ? {}
-          : { members: { some: { memberId: context.membership.id } } }),
-      },
+      where: accessibleChannels(context.workspace.id, context.membership),
       select: channelSummarySelect,
       orderBy: { name: "asc" },
     })
@@ -223,6 +217,22 @@ export const listChannelMembers = base
       userIds: members.map(({ member }) => member.userId),
     };
   });
+
+export const getChannelAudience = base
+  .use(requiredAuthMiddleware)
+  .use(standardSecurityMiddleware)
+  .use(readSecurityMiddleware)
+  .route({
+    method: "GET",
+    path: "/channels/:channelId/audience",
+    summary: "Get Channel Audience",
+    description: "Everyone who can read the channel: the people added to it, and the workspace admins.",
+    tags: ["Channel"],
+  })
+  .input(channelIdSchema)
+  .use(requiredChannelMiddleware)
+  .output(z.array(publicUserSchema))
+  .handler(({ context }) => listChannelAudience(context.channel));
 
 export const updateChannelMembers = base
   .use(requiredAuthMiddleware)

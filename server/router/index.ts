@@ -4,6 +4,7 @@ import {
   createChannel,
   deleteChannel,
   getChannel,
+  getChannelAudience,
   leaveChannel,
   listChannelMembers,
   listChannels,
@@ -23,6 +24,7 @@ import {
   updateMessage,
 } from "./message";
 import { createRealtimeToken } from "./realtime";
+import { listChannelUnread, listMentions, markChannelRead, markMentionsRead } from "./unread";
 import { createWorkspace, deleteWorkspace, listWorkspaces, updateWorkspace } from "./workspace";
 
 export const router = {
@@ -59,6 +61,15 @@ export const router = {
       update: updateChannelMembers,
     },
     leave: leaveChannel,
+    audience: getChannelAudience,
+    unread: {
+      list: listChannelUnread,
+      markRead: markChannelRead,
+    },
+  },
+  mention: {
+    list: listMentions,
+    markRead: markMentionsRead,
   },
   message: {
     create: createMessage,

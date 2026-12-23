@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { ChannelSidebar } from "@/features/channel/components/channel-sidebar";
 import { ChatLayoutProvider } from "@/features/workspace/providers/chat-layout-provider";
 import { WorkspaceRealtimeProvider } from "@/features/workspace/providers/workspace-realtime-provider";
+import { UnreadTitle } from "@/features/unread/components/unread-title";
 import { CHAT_LAYOUT_COOKIE, parseChatLayoutState } from "@/lib/chat-layout";
 import { orpc } from "@/lib/orpc";
 import { getQueryClient, HydrateClient } from "@/lib/query/hydration";
@@ -21,6 +22,7 @@ export default async function WorkspaceLayout({ children, params }: WorkspaceLay
     queryClient.fetchQuery(orpc.workspace.list.queryOptions()),
     cookies(),
     queryClient.prefetchQuery(orpc.channel.list.queryOptions({ input: { workspaceId } })),
+    queryClient.prefetchQuery(orpc.channel.unread.list.queryOptions({ input: { workspaceId } })),
     queryClient.prefetchQuery(orpc.workspace.member.list.queryOptions({ input: { workspaceId } })),
   ]);
 
@@ -30,6 +32,7 @@ export default async function WorkspaceLayout({ children, params }: WorkspaceLay
 
   return (
     <HydrateClient client={queryClient}>
+      <UnreadTitle />
       <WorkspaceRealtimeProvider workspaceId={workspaceId}>
         <ChatLayoutProvider
           sidebar={<ChannelSidebar />}

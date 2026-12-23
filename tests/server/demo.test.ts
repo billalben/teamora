@@ -51,6 +51,19 @@ it("gives a visitor a full workspace they own", async () => {
   await as(guest).message.create({ channelId: launch.id, content: text("Hello from a guest") });
 });
 
+it("leaves a visitor something unread, with a mention", async () => {
+  const { guest, workspace } = await startDemo();
+  const unread = await as(guest).channel.unread.list({ workspaceId: workspace.id });
+  const mentions = await as(guest).mention.list({ workspaceId: workspace.id });
+
+  expect(unread.reduce((total, { unreadCount }) => total + unreadCount, 0)).toBe(
+    SAMPLE_CHANNELS.reduce((total, channel) => total + channel.unread, 0)
+  );
+  expect(unread.reduce((total, { mentionCount }) => total + mentionCount, 0)).toBe(1);
+  expect(mentions.map(({ isRead }) => isRead)).toEqual([false, true]);
+  expect(jsonToMarkdown(mentions[0].message.content!)).toContain("@Guest");
+});
+
 it("keeps visitors apart", async () => {
   const [first, second] = [await startDemo(), await startDemo()];
   const [channel] = await as(first.guest).channel.list({ workspaceId: first.workspace.id });

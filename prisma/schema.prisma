@@ -30,6 +30,8 @@ model User {
   messages          Message[]
   attachments       Attachment[]
   reactions         MessageReaction[]
+  channelReads      ChannelRead[]
+  mentions          MessageMention[]
   performedActivity WorkspaceActivity[] @relation("ActivityActor")
   subjectOfActivity WorkspaceActivity[] @relation("ActivityTarget")
 
@@ -153,6 +155,7 @@ model Channel {
 
   messages Message[]
   members  ChannelMember[]
+  reads    ChannelRead[]
 
   @@unique([workspaceId, name])
 }
@@ -170,6 +173,21 @@ model ChannelMember {
 
   @@id([channelId, memberId])
   @@index([memberId])
+}
+
+/// How far someone has read in a channel. Without a row, everything since they
+/// joined is unread. Thread replies don't count.
+model ChannelRead {
+  lastReadAt DateTime
+
+  channelId String
+  channel   Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([channelId, userId])
+  @@index([userId])
 }
 
 model Message {
@@ -192,6 +210,7 @@ model Message {
 
   attachment Attachment?
   reactions  MessageReaction[]
+  mentions   MessageMention[]
 
   @@index([channelId, threadId, createdAt, id])
   @@index([threadId, createdAt])
@@ -228,6 +247,20 @@ model MessageReaction {
 
   @@id([messageId, userId, emoji])
   @@index([userId])
+}
+
+/// Someone named with @ in a message. Only created for people who can open the channel.
+model MessageMention {
+  readAt DateTime?
+
+  messageId String
+  message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, userId])
+  @@index([userId, readAt])
 }
 
 enum WorkspaceActivityType {

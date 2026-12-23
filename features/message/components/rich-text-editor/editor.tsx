@@ -2,16 +2,20 @@
 
 import { type Editor, EditorContent, useEditor } from "@tiptap/react";
 import { type ClipboardEvent, type DragEvent, type ReactNode, type Ref, useImperativeHandle, useState } from "react";
+import { useMentionMenu } from "@/features/message/hooks/use-mention-menu";
 import { RICH_TEXT_CLASS } from "@/features/message/lib/rich-text-class";
 import { createEditorExtensions } from "@/lib/rich-text/extensions";
 import { cn } from "@/lib/utils";
 import type { RichText } from "@/schemas/message";
 import { FormattingToolbar } from "./formatting-toolbar";
+import { MentionList } from "./mention-list";
 
 export type RichTextEditorHandle = { replaceContent: (content: RichText) => void };
 
 type RichTextEditorProps = {
   ref?: Ref<RichTextEditorHandle>;
+  /** Decides who can be mentioned. */
+  channelId: string;
   /** The editor owns its document afterwards: use the handle to replace it. */
   initialContent: RichText;
   onChange: (content: RichText) => void;
@@ -43,6 +47,7 @@ const hasTouchKeyboard = () => window.matchMedia("(pointer: coarse)").matches;
 
 export function RichTextEditor({
   ref,
+  channelId,
   initialContent,
   onChange,
   onSubmit,
@@ -54,7 +59,10 @@ export function RichTextEditor({
   leadingAction,
   actions,
 }: RichTextEditorProps) {
-  const [extensions] = useState(() => createEditorExtensions(label));
+  const mentionMenu = useMentionMenu(channelId);
+  const [extensions] = useState(() =>
+    createEditorExtensions({ placeholder: label, suggestion: mentionMenu.suggestion })
+  );
   const [isDraggingFile, setIsDraggingFile] = useState(false);
 
   const editor = useEditor({
@@ -73,6 +81,12 @@ export function RichTextEditor({
       },
       handleKeyDown: (_view, event) => {
         if (event.isComposing) return false;
+
+        if (mentionMenu.getState().people.length > 0) {
+          // Left to the suggestion itself, which closes the menu.
+          if (event.key === "Escape") return false;
+          if (mentionMenu.handleKey(event)) return true;
+        }
 
         if (event.key === "Escape" && onCancel) {
           onCancel();
@@ -143,6 +157,8 @@ export function RichTextEditor({
       onDropCapture={handleDrop}
       className="relative flex w-full flex-col rounded-lg border border-input bg-card transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30"
     >
+      <MentionList menu={mentionMenu} editor={editor} />
+
       <EditorContent editor={editor} className="max-h-52 overflow-y-auto" />
 
       {attachment && <div className="px-3 pt-1 pb-2">{attachment}</div>}

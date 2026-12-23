@@ -2,16 +2,19 @@
 
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ArrowDownIcon, Loader2Icon, MessageCircleIcon } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo } from "react";
 import { LoadError } from "@/components/load-error";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { useJumpToMessage } from "@/features/message/hooks/use-jump-to-message";
 import { useStickToBottom } from "@/features/message/hooks/use-stick-to-bottom";
+import { MESSAGE_PARAM } from "@/features/message/lib/message-link";
 import { useThread } from "@/features/thread/hooks/use-thread";
+import { useReadPosition } from "@/features/unread/hooks/use-read-position";
 import { orpc } from "@/lib/orpc";
 import { MESSAGE_PAGE_SIZE, messageListInfiniteKey } from "@/lib/query/message-keys";
-import { type OutgoingMessage, useOutbox } from "@/lib/query/outbox";
+import { isOutgoing, type OutgoingMessage, useOutbox } from "@/lib/query/outbox";
 import type { Message } from "@/schemas/message";
 import { MessageItems } from "./message-items";
 import { MessageListSkeleton } from "./message-list-skeleton";
@@ -61,6 +64,7 @@ export function MessagesList({ channelId }: { channelId: string }) {
 
   return (
     <LoadedMessages
+      channelId={channelId}
       messages={messages}
       lastOutgoingId={outbox.at(-1)?.id}
       hasMore={query.hasNextPage}
@@ -72,6 +76,7 @@ export function MessagesList({ channelId }: { channelId: string }) {
 }
 
 type LoadedMessagesProps = {
+  channelId: string;
   messages: (Message | OutgoingMessage)[];
   lastOutgoingId?: string;
   hasMore: boolean;
@@ -81,6 +86,7 @@ type LoadedMessagesProps = {
 };
 
 function LoadedMessages({
+  channelId,
   messages,
   lastOutgoingId,
   hasMore,
@@ -105,6 +111,14 @@ function LoadedMessages({
     loadMore: canLoadMore ? loadMore : undefined,
     isLoading: isLoadingMore,
     onJump: release,
+  });
+
+  const isJumping = useSearchParams().has(MESSAGE_PARAM);
+  const { firstNewId } = useReadPosition({
+    channelId,
+    messages: useMemo(() => messages.filter((message) => !isOutgoing(message)), [messages]),
+    isAtEnd: isAtBottom && !isJumping,
+    hasOlder: hasMore,
   });
 
   // Tall screens can fit the first page with room to spare, leaving nothing to scroll.
@@ -147,7 +161,7 @@ function LoadedMessages({
             </p>
           )}
 
-          <MessageItems messages={messages} onOpenThread={openThread} />
+          <MessageItems messages={messages} firstNewId={firstNewId} onOpenThread={openThread} />
         </div>
       </div>
 

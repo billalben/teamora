@@ -15,6 +15,11 @@ const channelCalls = {
   "read a thread": (user) => as(user).message.thread.list({ messageId: world.message.id }),
   "post a message": (user) => as(user).message.create({ channelId: world.channelId, content: text("Hi") }),
   "react to a message": (user) => as(user).message.reaction.toggle({ messageId: world.message.id, emoji: "👍" }),
+  "see who can read it": (user) => as(user).channel.audience({ channelId: world.channelId }),
+  "mark it as read": (user) =>
+    as(user)
+      .channel.unread.markRead({ channelId: world.channelId, messageId: world.message.id })
+      .then(() => true),
   "listen live": (user) => as(user).realtime.token({ type: "channel", channelId: world.channelId }),
 } satisfies Record<string, (user: typeof world.owner | null) => Promise<unknown>>;
 

@@ -36,3 +36,13 @@ export function DaySeparator({ date }: { date: Date }) {
     </div>
   );
 }
+
+/** Shows where new messages start. */
+export function NewSeparator() {
+  return (
+    <div className="flex items-center gap-3 px-4 pt-3 text-xs font-semibold text-primary">
+      <span aria-hidden className="h-px flex-1 bg-primary/50" />
+      <h3>New</h3>
+    </div>
+  );
+}

@@ -36,6 +36,7 @@ export function EditMessage({ message, onClose }: EditMessageProps) {
 
   return (
     <RichTextEditor
+      channelId={message.channelId}
       initialContent={content}
       onChange={setContent}
       onSubmit={handleSave}

@@ -13,6 +13,7 @@ import { Toggle } from "@/components/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ComposeAssistant } from "@/features/ai/components/compose-assistant";
 import { markdownToJson } from "@/lib/rich-text/md-to-json";
+import { collectMentions, linkMentions } from "@/lib/rich-text/mentions";
 import type { RichText } from "@/schemas/message";
 
 const FORMATS: { name: string; label: string; icon: LucideIcon; toggle: (editor: Editor) => void }[] = [
@@ -82,9 +83,13 @@ export function FormattingToolbar({ editor }: { editor: Editor }) {
 
       <ComposeAssistant
         getContent={() => editor.getJSON() as RichText}
-        onAccept={(markdown) =>
-          editor.chain().setContent(markdownToJson(markdown), { emitUpdate: true }).focus("end").run()
-        }
+        onAccept={(markdown) => {
+          // Markdown only keeps the names of the people mentioned.
+          const mentioned = collectMentions(editor.getJSON());
+          const content = linkMentions(markdownToJson(markdown) as RichText, mentioned);
+
+          editor.chain().setContent(content, { emitUpdate: true }).focus("end").run();
+        }}
         disabled={isEmpty}
       />
     </div>

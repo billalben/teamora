@@ -57,6 +57,8 @@ It is designed for small product and engineering teams who want a focused, fast 
 - **Nothing gets lost** — a message that fails to send stays in the list, ready to retry, edit or discard.
 - **Links to messages** — copy a link to any message or reply. The open thread is part of the URL, so refresh and Back work.
 - **Keyboard friendly** — the arrow keys move between messages, and Tab reaches each one's actions.
+- **Unread messages** — channels with news turn bold and show a count, and a "New" line marks where you left off. Reading to the end clears it in all your tabs.
+- **Mentions** — type `@` to name someone who can read the channel. Mentions collect in an inbox that opens the exact message, and the browser tab shows how many are waiting.
 - **Reactions** — react with emoji for quick, low-noise feedback.
 - **Image sharing** — attach screenshots and images and view them full size in a lightbox.
 - **Soft-delete & restore** — deleting a message hides it as a tombstone; the author can restore its text, and anyone else can never read the original body.
@@ -143,6 +145,7 @@ Teamora is a single Next.js application that also owns a type-safe RPC layer, wi
 - Each chat room runs in a Cloudflare **Durable Object** (`realtime/index.ts`), giving a single source of truth per room.
 - The Worker has no database, so the app decides who may connect. It checks access, then signs a token that is valid for one user, one room and 60 seconds.
 - Clients only listen. After saving a change, the app server publishes the event to the room with a shared secret, and skips the browser tab that made the change because it has already applied it.
+- Unread counts travel through the workspace room, addressed only to people who can open the channel, so nobody learns about activity in a private channel.
 - Losing access closes live connections at once: leaving, being removed, a role change, or a deleted channel or workspace. Every connection is also renewed after 15 minutes, which repeats the access check.
 - Clients refetch when they reconnect, so nothing sent in between is lost.
 - Connections can **hibernate**, keeping long-lived channels efficient.
@@ -164,7 +167,7 @@ teamora/
 │   ├── api/uploadthing/        # UploadThing file router
 │   └── rpc/[[...rest]]/        # oRPC catch-all HTTP handler
 ├── features/                   # UI and client logic, grouped by feature
-│   └── ai, auth, channel, marketing, message, thread, workspace
+│   └── ai, auth, channel, marketing, message, thread, unread, workspace
 ├── server/
 │   ├── router/                 # oRPC procedures
 │   ├── middlewares/            # Auth, workspace and Arcjet security
@@ -320,6 +323,16 @@ All procedures are defined with oRPC and served from `/rpc`. Every procedure bel
 | `channel.member.update` | PUT    | `/channels/:channelId/members` | Set who can access a channel          |
 | `channel.leave`         | POST   | `/channels/:channelId/leave`   | Leave a channel                       |
 
+### Unread & mentions
+
+| Procedure                 | Method | Path                                     | Description                                  |
+| ------------------------- | ------ | ---------------------------------------- | -------------------------------------------- |
+| `channel.unread.list`     | GET    | `/workspaces/:workspaceId/unread`        | Unread messages and mentions per channel     |
+| `channel.unread.markRead` | POST   | `/channels/:channelId/read`              | Move the read position to a message          |
+| `channel.audience`        | GET    | `/channels/:channelId/audience`          | List everyone who can read a channel         |
+| `mention.list`            | GET    | `/workspaces/:workspaceId/mentions`      | List messages that mention the user          |
+| `mention.markRead`        | POST   | `/workspaces/:workspaceId/mentions/read` | Mark one, a thread's or all mentions as read |
+
 ### Messages, threads & reactions
 
 | Procedure                 | Method | Path                             | Description                        |
@@ -363,6 +376,8 @@ The schema lives in `prisma/schema.prisma`. Users and workspaces are ordinary ta
 - **Message** — Tiptap JSON content, with `editedAt` and a soft-delete `deletedAt`. `threadId` points a reply at its parent.
 - **Attachment** — an uploaded image, its owner and the message it was sent with.
 - **MessageReaction** — one row per user, message and emoji.
+- **ChannelRead** — how far each user has read in a channel.
+- **MessageMention** — one row per person named in a message, and when they read it.
 - **WorkspaceActivity** — recent joins and departures.
 
 ---
